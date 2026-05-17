@@ -38,9 +38,9 @@ def remove_decay_ghosts(
         velocity_drop_ratio: float = 0.60,
         min_velocity_abs: int = 40
 ) -> list:
-    # decay_window_sec:   衰减窗口，钢琴低音区衰减慢可以调大到3.0
-    # velocity_drop_ratio: 相对衰减比，0.75 意味着掉到75%以下才视为幻影
-    # min_velocity_abs:   绝对最低力度，低于此值无条件删除
+    # decay_window_sec:     attenuation window: piano bass range be adjusted to 3.0 for a slower decay.
+    # velocity_drop_ratio:  relative  attenuation ratio: 0.75 means that it is considered a phantom only when it drops below 75%.
+    # min_velocity_abs:     absolute minimum effort: uncondition delete if below this value.
 
     from collections import defaultdict
 
@@ -63,24 +63,24 @@ def remove_decay_ghosts(
             time_gap = note.start - cluster_anchor.start
 
             if time_gap > decay_window_sec:
-                # 超出衰减窗口：视为全新的击键，开启新簇
+                # exceeding the decay window:treated as a brand new keystroke.
+
                 keep.add(id(note))
                 cluster_anchor = note
                 continue
 
-            # 在衰减窗口内：OR 条件，满足任意一个即为幻影
-            is_ghost = (
-                    note.velocity < cluster_anchor.velocity * velocity_drop_ratio
+            # within attenuation window: OR condition, satisfying any one is considered a phantom.
+            is_ghost = (                    note.velocity < cluster_anchor.velocity * velocity_drop_ratio
                     or note.velocity < min_velocity_abs
             )
 
             if is_ghost:
-                # 幻影：把它的时长归还给簇锚点
+                # Phantom: Return duration to cluster anchor points
                 if note.end > cluster_anchor.end:
                     cluster_anchor.end = note.end
-                # cluster_anchor 不更新，继续以第一个真实击键为基准
+                # cluster_anchor dunot update, continue to use the first real keystroke as the benchmark.
             else:
-                # 力度足够强：视为真实的新击键，开启新簇
+                # sufficient intensity, considered as real note, initiate new cluster.
                 keep.add(id(note))
                 cluster_anchor = note
 
@@ -225,7 +225,7 @@ def midi_to_score_quantized(
     grid = beat_duration / subdivisions
     for note in all_notes:
         note.start = round(note.start / grid) * grid
-        # end 至少保留一个网格长度
+        # at least one grid length should be retained
         raw_dur = note.end - note.start
         q_dur   = max(grid, round(raw_dur / grid) * grid)
         note.end = note.start + q_dur

@@ -16,6 +16,7 @@ os.add_dll_directory(str(dll_dir))
 import fluidsynth
 
 NOTE_TO_MIDI = {}
+
 for octave in range(0, 8):
     base = {"C":0,"D":2,"E":4,"F":5,"G":7,"A":9,"B":11}
     sharps = {"C#":1,"D#":3,"F#":6,"G#":8,"A#":10,"A#":10,"B#":0}
@@ -104,19 +105,18 @@ class Toccata():
 
     def _play_note(self, midi_pitch: int, duration_beats: float, velocity: int = 100):
         duration_sec = duration_beats * self.beat_duration
-        # Release 尾音时长：实际音符时长 × 倍率
+        # tail duration = note duration * magnification
         release_sec  = duration_sec * self.release_multiplier
 
         with self._timer_lock:
-            # ★ 若该音高已有活跃 Timer，先取消旧的 noteoff
             if midi_pitch in self._active_timers:
                 self._active_timers[midi_pitch].cancel()
-                # 不立即 noteoff，让新的 noteon 接管
+                # tail note persists, preventing new notes from taking over.
 
-            # 发声
+            # sounding
             self.fs.noteon(self.channel, midi_pitch, velocity)
 
-            # 延迟 noteoff（使用 release_sec 而非 duration_sec）
+            # extension noteoff
             def do_noteoff(pitch):
                 self.fs.noteoff(self.channel, pitch)
                 with self._timer_lock:
@@ -147,8 +147,8 @@ class Toccata():
 
         duration = item.get("duration", 1.0)
 
-        # ★ 读取 velocity，默认 90（中等力度）
-        velocity = min(127, max(1,item.get("velocity", 90)))
+        # reload velocity, default: 90
+        velocity = min(127, max(1,item.get("velocity", 100)))
         print(f"[Playing] {item}")
 
         for note_name in item["notes"]:
@@ -162,7 +162,7 @@ class Toccata():
         keyboard.hook(self._on_keypress)
         print("[Toccata] Listening • Any key to Play • ESC to Exit")
         keyboard.wait("esc")
-        # 清理所有活跃 Timer
+        # clean all active Timer
         with self._timer_lock:
             for t in self._active_timers.values():
                 t.cancel()
@@ -204,9 +204,8 @@ if __name__ == "__main__":
         score_path ="scores/Call of Silence [钢琴].json",
         # sf2_path = "fonts/FluidR3_GM.sf2"
         sf2_path = "fonts/Full Grand Piano.sf2",
-        # 钢琴尾音延长 80%
+        # Piano tail extension by 80%
         release_multiplier = 1.8
-
         # sf2_path = "scores/aaviolin.sf2"
     )
     toccata.run()
