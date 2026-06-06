@@ -1,0 +1,72 @@
+[player]
+
+# 曲谱文件
+#score_path = "scores/Lacie.json"
+score_path = "scores/Call of Silence [钢琴].json"
+
+# 音色字体
+sf2_path = "fonts/Full Grand Piano.sf2"
+
+# 延音倍率
+release_multiplier = 1.8
+
+# 合成器音量增幅 0~1
+gain = 0.8
+
+# BPM
+bpm_override = 120
+
+[transcription]
+
+# midi 文件位置
+midi_path = "midis/Lacie.mid"
+
+# 转录输出路径（原始，未后处理）
+output_raw_path = "scores_raw/Lacie.json"
+
+# 最终输出路径（后处理完成）
+output_path = "scores/Lacie.json"
+
+# 声部模式："treble"=只取高音旋律, "bass"=只取低音, "both"=全部
+voice_mode = "both"
+
+# 高低音分界 MIDI 音高（60 = 中C/C4）
+split_pitch = 60
+
+# 量化网格精度（8=八分音符, 16=十六分音符, 32=三十二分音符）
+subdivisions = 16
+
+# 和弦判定容差，窗口内视为和弦
+chord_tolerance_beats = 0.12
+
+# 休止符插入阈值， 间隙超过此值才插入休止符
+rest_threshold_beats = 0.25
+
+[filter]
+# 旋律区（C4~B5）最低力度，低于此值的音符直接丢弃
+min_velocity = 50
+
+# 衰减幻影判断窗口（秒）， 此窗口内的同音高视为前音的尾音
+decay_window_sec = 0.8
+#decay_window_sec = 2.0
+
+# 幻影相对力度判定比（0.72 = 掉到72%以下视为幻影）
+#velocity_drop_ratio = 0.55
+velocity_drop_ratio = 0.72
+
+# 幻影相对力度判定比（百分比以下视为幻影）
+#min_velocity_abs = 40
+min_velocity_abs = 65
+
+# 等音高碎片粘合最大间隙（秒）
+max_gap_sec = 0.25
+
+[normalize]
+# 短休止合并阈值， 低于此值的休止并入相邻音符
+short_rest_threshold = 0.5
+
+# 段落分割阈值， 超过此值标记为段尾休止并在演奏时被跳过
+long_rest_threshold = 2.0
+
+# 最短保留音符时值， 低于此值的音符直接丢弃
+min_note_duration = 0.2

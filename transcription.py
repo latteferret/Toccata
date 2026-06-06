@@ -2,6 +2,7 @@ import pretty_midi
 import json
 from copy import deepcopy
 from toccata import  MIDI_TO_NOTE
+import config
 
 def quantize_to_grid(value_sec: float,
                      beat_duration: float,
@@ -166,7 +167,12 @@ def midi_to_score_quantized(
         rest_threshold_beats: float = 0.25,
 
         min_duration_sec: float = 0.05,
-        min_velocity: int = 15,
+        min_velocity: int = 50,
+
+        decay_window_sec: float = 2.0,
+        velocity_drop_ratio: float = 0.6,
+        min_velocity_abs = 40,
+        max_gap_sec: float = 0.25,
 
         debug: bool = True
 ):
@@ -193,7 +199,7 @@ def midi_to_score_quantized(
     # 3. filter out noise
     all_notes = filter_noise(all_notes,
                              min_duration_sec,
-                             min_velocity=50,
+                             min_velocity,
                              use_pitch_weighted_floor=True                             )
 
     if debug:
@@ -202,16 +208,16 @@ def midi_to_score_quantized(
     before = len(all_notes)
     all_notes = remove_decay_ghosts(
         all_notes,
-        decay_window_sec=2.0,
-        velocity_drop_ratio=0.60,
-        min_velocity_abs=40
+        decay_window_sec,
+        velocity_drop_ratio,
+        min_velocity_abs,
     )
     if debug:
         print(f"[幻影清除] {before} → {len(all_notes)} 个音符 "
               f"(删除 {before - len(all_notes)} 个衰减幻影)")
 
     before = len(all_notes)
-    all_notes = merge_same_pitch_clusters(all_notes, max_gap_sec=0.25)
+    all_notes = merge_same_pitch_clusters(all_notes, max_gap_sec)
     if debug:
         print(f"[同音高粘合] {before} → {len(all_notes)}（合并 {before - len(all_notes)} 个碎片）")
 
@@ -411,40 +417,70 @@ def remove_rests_keep_phrase(score: list) -> list:
 
 if __name__ == "__main__":
     # bpm = midi_to_score_quantized(
-    #     midi_path="midis/Call of Silence [钢琴].mid",
-    #     output_path="scores_raw/Call of Silence [钢琴].json",
+    #     midi_path="midis/Lacie.mid",
+    #     output_path="scores_raw/Lacie.json",
     #     voice_mode="treble",       # 只要高音区
     #     split_pitch=60,            # C4 以上
     #     subdivisions=16,
     #     debug=True
     # )
 
+    cfg = config.get()
+    t = cfg["transcription"]
+    f = cfg["filter"]
+    n = cfg["normalize"]
+
     bpm = midi_to_score_quantized(
-        midi_path="midis/Call of Silence [钢琴].mid",
-        output_path="scores_raw/Call of Silence [钢琴].json",
-        voice_mode="both",
-        split_pitch=60,
-        subdivisions=16,
-        debug=True
+        midi_path=              t["midi_path"],
+        output_path=            t["output_raw_path"],
+        voice_mode=             t["voice_mode"],
+        split_pitch=            t["split_pitch"],
+        subdivisions=           t["subdivisions"],
+        chord_tolerance_beats=  t["chord_tolerance_beats"],
+        rest_threshold_beats=   t["rest_threshold_beats"],
+        min_velocity=           f["min_velocity"],
+        decay_window_sec=       f["decay_window_sec"],
+        velocity_drop_ratio=    f["velocity_drop_ratio"],
+        min_velocity_abs=       f["min_velocity_abs"],
+        max_gap_sec=            f["max_gap_sec"],
     )
 
-    with open("scores_raw/Call of Silence [钢琴].json", "r") as f:
+    # bpm = midi_to_score_quantized(
+    #     midi_path="midis/Lacie.mid",
+    #     # midi_path="midis/Call of Silence [钢琴].mid",
+    #     output_path="scores_raw/Lacie.json",
+    #     # output_path="scores_raw/Call of Silence [钢琴].json",
+    #     voice_mode="both",
+    #     split_pitch=60,
+    #     subdivisions=16,
+    #     debug=True
+    # )
+
+    with open("scores_raw/Lacie.json", "r") as f:
         wrapper = json.load(f)
 
     raw     = wrapper["score"]
+
     cleaned = normalize_score(
         raw,
-        merge_duplicates=True,
-        short_rest_threshold=0.5,
-        long_rest_threshold=2.0,
-        min_note_duration=0.2
+        short_rest_threshold=n["short_rest_threshold"],
+        long_rest_threshold=n["long_rest_threshold"],
+        min_note_duration=n["min_note_duration"],
     )
+
+    # cleaned = normalize_score(
+    #     raw,
+    #     merge_duplicates=True,
+    #     short_rest_threshold=0.5,
+    #     long_rest_threshold=2.0,
+    #     min_note_duration=0.2
+    # )
 
     # cleaned = [s for s in cleaned if s["notes"] != ["R"]]
     cleaned = remove_rests_keep_phrase(cleaned)
     output  = {"bpm": round(bpm, 2), "score": cleaned}
 
-    with open("scores/Call of Silence [钢琴].json", "w", encoding="utf-8") as f:
+    with open("scores/Lacie.json", "w", encoding="utf-8") as f:
         f.write('{\n')
         f.write(f'  "bpm": {round(bpm, 2)},\n')
         f.write('  "score": [\n')
@@ -452,4 +488,5 @@ if __name__ == "__main__":
             comma = "," if i < len(cleaned) - 1 else ""
             f.write(f'    {json.dumps(item, ensure_ascii=False)}{comma}\n')
         f.write('  ]\n}\n')
-    print(f"[写出] scores/Call of Silence [钢琴].json  BPM={bpm:.1f}")
+    print(f"[写出] scores/Lacie.json  BPM={bpm:.1f}")
+    # print(f"[写出] scores/Call of Silence [钢琴].json  BPM={bpm:.1f}")

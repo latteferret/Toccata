@@ -3,6 +3,7 @@ import threading
 import keyboard
 import pathlib
 import json
+import config
 
 base = pathlib.Path(__file__).resolve().parent
 dll_dir = base / "native" / "fluidsynth" / "bin"
@@ -34,7 +35,8 @@ MIDI_TO_NOTE.update(extra)
 class Toccata():
     def __init__(self, score_path:str,
                  sf2_path:str,
-                 bpm:float = None,
+                 bpm = 120,
+                 gain = 0.8,
                  release_multiplier: float = 1.5):
 
         # release_multiplier
@@ -54,12 +56,15 @@ class Toccata():
               f"一拍 = {self.beat_duration:.4f}s  "
               f"release x {release_multiplier}")
 
+        self.current_beat = 0.0
+        print(f"[Toccata] scores total:{len(self.score)} ✓")
+
         self._active_timers: dict[int, threading.Timer] = {}
         self._timer_lock = threading.Lock()
 
         # initialize FluidSynth Engine
         self.fs = fluidsynth.Synth(
-            gain = 0.8,
+            gain = gain,
             samplerate = 44100
         )
 
@@ -135,21 +140,28 @@ class Toccata():
             # auto skip all phrase_break
             while self.cursor < len(self.score):
                 if self.score[self.cursor].get("type") == "phrase_break":
+                    self.current_beat += self.score[self.cursor].get("duration", 0)
                     self.cursor += 1
                 else:
                     break
 
             if self.cursor >= len(self.score):
                 self.cursor = 0
+                self.current_beat = 0.0   # 循环时重置
 
             item = self.score[self.cursor]
+            beat_pos = self.current_beat  # ★ 当前事件的起始拍
+            self.current_beat += item.get("duration", 1.0)  # ★ 累加本事件时长
             self.cursor = (self.cursor + 1) % len(self.score)
 
         duration = item.get("duration", 1.0)
 
         # reload velocity, default: 90
         velocity = min(127, max(1,item.get("velocity", 100)))
-        print(f"[Playing] {item}")
+        # print(f"[Playing] {item}")
+        # ★ 同时显示拍数和秒数
+        sec_pos = beat_pos * self.beat_duration
+        print(f"[Playing] beat={beat_pos:7.3f}  sec={sec_pos:7.3f}s  {item}")
 
         for note_name in item["notes"]:
             if note_name == "R":
@@ -199,13 +211,26 @@ def insert_rests(groups: list, rest_threshold: float = 0.1) -> list:
     return result
 
 if __name__ == "__main__":
+    cfg = config.get()
+    p   = cfg["player"]
+
     toccata = Toccata(
-        # score_path ="scores/score-moli.json",
-        score_path ="scores/Call of Silence [钢琴].json",
-        # sf2_path = "fonts/FluidR3_GM.sf2"
-        sf2_path = "fonts/Full Grand Piano.sf2",
-        # Piano tail extension by 80%
-        release_multiplier = 1.8
-        # sf2_path = "scores/aaviolin.sf2"
+        score_path          =p["score_path"],
+        sf2_path            =p["sf2_path"],
+        release_multiplier  =p.get("release_multiplier"),
+        gain                =p.get("gain"),
+        bpm                 =p.get("bpm_override"),
     )
+
+    # toccata = Toccata(
+    #     # score_path ="scores/score-moli.json",
+    #     score_path ="scores/Lacie.json",
+    #     # score_path ="scores/Call of Silence [钢琴].json",
+    #     sf2_path = "fonts/Acoustic Guitar.sf2",
+    #     # sf2_path = "fonts/Violin_LDK1609.sf2",
+    #     # sf2_path = "fonts/Full Grand Piano.sf2",
+    #     # Piano tail extension by 80%
+    #     # release_multiplier = 1.8
+    #     # sf2_path = "scores/aaviolin.sf2"
+    # )
     toccata.run()
