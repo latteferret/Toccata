@@ -150,8 +150,11 @@ class Toccata():
                 self.current_beat = 0.0   # 循环时重置
 
             item = self.score[self.cursor]
-            beat_pos = self.current_beat  # ★ 当前事件的起始拍
-            self.current_beat += item.get("duration", 1.0)  # ★ 累加本事件时长
+            beat_pos = item.get("start", self.current_beat)  # ★ 当前事件的起始拍
+            self.current_beat = max(
+                self.current_beat,
+                beat_pos + item.get("duration", 1.0)
+            )  # ★ 新格式按绝对位置推进，旧格式按时值推进
             self.cursor = (self.cursor + 1) % len(self.score)
 
         duration = item.get("duration", 1.0)

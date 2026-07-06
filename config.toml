@@ -5,7 +5,16 @@
 score_path = "scores/Call of Silence [钢琴].json"
 
 # 音色字体
-sf2_path = "fonts/Full Grand Piano.sf2"
+#sf2_path = "fonts/Full Grand Piano.sf2"
+#sf2_path = "fonts/Chinese Guqin Piano-v1.5.sf2"
+#sf2_path = "fonts/Beixiao_Looped.sf2"
+#sf2_path = "fonts/Organteq_Church_Organ.sf2"
+#sf2_path = "fonts/Neo_Orch_Realistic_SF2.sf2"
+#sf2_path = "fonts/S-series Realistic Organ.sf2"
+#sf2_path = "fonts/Salvi_Concert_Harp.sf2"
+#sf2_path = "fonts/pan_flutes.sf2"
+#sf2_path = "fonts/CajunAccordion.sf2"
+sf2_path = "fonts/Clean Guitar Bank.sf2"
 
 # 延音倍率
 release_multiplier = 1.8
@@ -19,13 +28,13 @@ bpm_override = 120
 [transcription]
 
 # midi 文件位置
-midi_path = "midis/Lacie.mid"
+midi_path = "midis/Call of Silence [钢琴].mid"
 
 # 转录输出路径（原始，未后处理）
-output_raw_path = "scores_raw/Lacie.json"
+output_raw_path = "scores_raw/Call of Silence [钢琴].json"
 
 # 最终输出路径（后处理完成）
-output_path = "scores/Lacie.json"
+output_path = "scores/Call of Silence [钢琴].json"
 
 # 声部模式："treble"=只取高音旋律, "bass"=只取低音, "both"=全部
 voice_mode = "both"

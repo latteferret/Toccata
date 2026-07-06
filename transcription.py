@@ -6,10 +6,11 @@ import config
 
 def quantize_to_grid(value_sec: float,
                      beat_duration: float,
-                     subdivisions: int = 16) -> float:
+                     subdivisions: int = 16,
+                     minimum: bool = True) -> float:
     grid = beat_duration / subdivisions
     quatized = round(value_sec / grid) * grid
-    return max(grid, quatized)
+    return max(grid, quatized) if minimum else max(0.0, quatized)
 
 def filter_noise(notes: list,
                  min_duration: float = 0.05,
@@ -152,6 +153,7 @@ def insert_rests_quantized(chord_groups: list,
             if gap_sec > rest_threshold_beats * beats_duration:
                 q_gap = quantize_to_grid(gap_sec, beats_duration, subdivisions)
                 result.append({"rest":True,
+                               "start_sec": group_end,
                                "duration_beats": round(q_gap / beats_duration, 3)})
     return result
 
@@ -230,7 +232,7 @@ def midi_to_score_quantized(
     # 5. quantitative alignment
     grid = beat_duration / subdivisions
     for note in all_notes:
-        note.start = round(note.start / grid) * grid
+        note.start = quantize_to_grid(note.start, beat_duration, subdivisions, minimum=False)
         # at least one grid length should be retained
         raw_dur = note.end - note.start
         q_dur   = max(grid, round(raw_dur / grid) * grid)
@@ -251,10 +253,15 @@ def midi_to_score_quantized(
 
     for item in events:
         if isinstance(item, dict) and item.get("rest"):
-            score.append({"notes": ["R"], "duration": item["duration_beats"]})
+            score.append({
+                "notes": ["R"],
+                "start": round(item.get("start_sec", 0.0) / beat_duration, 3),
+                "duration": item["duration_beats"]
+            })
             continue
 
         group = item
+        start_beats = round(min(n.start for n in group) / beat_duration, 3)
         names = []
         for note in group:
             name = MIDI_TO_NOTE.get(note.pitch, f"UNK{note.pitch}")
@@ -268,7 +275,12 @@ def midi_to_score_quantized(
         # ★ velocity：取组内最大值，映射到 1~127
         velocity = min(127, max(1, max(n.velocity for n in group)))
 
-        score.append({"notes": names, "duration": dur_beats, "velocity": velocity})
+        score.append({
+            "notes": names,
+            "start": start_beats,
+            "duration": dur_beats,
+            "velocity": velocity
+        })
 
     # 9. output
     output = {"bpm": round(bpm, 2), "score": score}
@@ -386,12 +398,30 @@ def normalize_score(
         debug: bool = True
 ) -> list:
     original_len = len(score)
+    positional = any("start" in s for s in score)
 
     # 1. filter the short notes
     score = [
         s for s in score
         if s["notes"] == ["R"] or s["duration"] >= min_note_duration
     ]
+
+    if positional:
+        result = []
+        for item in sorted(score, key=lambda s: s.get("start", 0)):
+            if item["notes"] == ["R"]:
+                if item["duration"] > long_rest_threshold:
+                    rest = deepcopy(item)
+                    rest["type"] = "phrase_break"
+                    result.append(rest)
+                continue
+            result.append(deepcopy(item))
+        if debug:
+            pb = sum(1 for s in result if s.get("type") == "phrase_break")
+            notes = sum(1 for s in result if s["notes"] != ["R"])
+            print(f"[normalize] {original_len} -> {len(result)}")
+            print(f"notes/chord:{notes} phrase:{pb} positional:start preserved")
+        return result
 
     # 2. classify and clean rests
     score = classify_and_clean_rests(score, short_rest_threshold, long_rest_threshold)
@@ -456,7 +486,7 @@ if __name__ == "__main__":
     #     debug=True
     # )
 
-    with open("scores_raw/Lacie.json", "r") as f:
+    with open(t["output_raw_path"], "r", encoding="utf-8") as f:
         wrapper = json.load(f)
 
     raw     = wrapper["score"]
@@ -480,7 +510,7 @@ if __name__ == "__main__":
     cleaned = remove_rests_keep_phrase(cleaned)
     output  = {"bpm": round(bpm, 2), "score": cleaned}
 
-    with open("scores/Lacie.json", "w", encoding="utf-8") as f:
+    with open(t["output_path"], "w", encoding="utf-8") as f:
         f.write('{\n')
         f.write(f'  "bpm": {round(bpm, 2)},\n')
         f.write('  "score": [\n')
@@ -488,5 +518,5 @@ if __name__ == "__main__":
             comma = "," if i < len(cleaned) - 1 else ""
             f.write(f'    {json.dumps(item, ensure_ascii=False)}{comma}\n')
         f.write('  ]\n}\n')
-    print(f"[写出] scores/Lacie.json  BPM={bpm:.1f}")
+    print(f"[写出] {t['output_path']}  BPM={bpm:.1f}")
     # print(f"[写出] scores/Call of Silence [钢琴].json  BPM={bpm:.1f}")
