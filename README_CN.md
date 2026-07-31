@@ -1,6 +1,6 @@
 # 🎹 Toccata
 
-[English](README_EN.md) | [简体中文](README_CN.md)
+[English](README.md) | [简体中文](README_CN.md)
 
 **Toccata** 是一个交互式音乐播放与可视化工具，将乐谱转换为可演奏、可编辑的交互式体验。
 

@@ -1,6 +1,6 @@
 # 🎹 Toccata
 
-[English](README_EN.md) | [简体中文](README_CN.md)
+[English](README.md) | [简体中文](README_CN.md)
 
 **Toccata** is an interactive music playback and visualization tool that turns musical scores into a playable, editable experience.
 
