@@ -10,6 +10,14 @@ import time
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[1]
 DLL_DIR = PROJECT_ROOT / "native" / "fluidsynth" / "bin"
 
+system = platform.system()
+if system == "Windows":
+    DLL_DIR = PROJECT_ROOT / "native" / "windows" / "fluidsynth" / "bin"
+elif system == "Linux":
+    DLL_DIR = PROJECT_ROOT / "native" / "linux" / "fluidsynth" / "lib"
+else:
+    raise RuntimeError(f"Unsupported platform: {system}")
+
 if DLL_DIR.is_dir():
     os.environ["PATH"] = str(DLL_DIR) + os.pathsep + os.environ.get("PATH", "")
     if hasattr(os, "add_dll_directory"):
@@ -129,21 +137,37 @@ def play(score: list[dict], synth: fluidsynth.Synth, bpm: float, start_beat: flo
             synth.noteoff(0, midi)
 
 
+def play_single_note(note_name: str, synth: fluidsynth.Synth, duration: float) -> None:
+    midi = note_to_midi(note_name)
+    if midi is None:
+        raise ValueError(f"Invalid note: {note_name}")
+    synth.noteon(0, midi, 100)
+    time.sleep(max(0.05, duration))
+    synth.noteoff(0, midi)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Preview a Toccata score with pyfluidsynth.")
-    parser.add_argument("score_json", type=pathlib.Path)
+    parser.add_argument("score_json", type=pathlib.Path, nargs="?")
     parser.add_argument("sf2_path", type=pathlib.Path)
     parser.add_argument("--start-beat", type=float, default=0.0)
     parser.add_argument("--bpm", type=float, default=None)
     parser.add_argument("--gain", type=float, default=0.8)
     parser.add_argument("--release-multiplier", type=float, default=1.5)
+    parser.add_argument("--single-note", type=str, default=None)
+    parser.add_argument("--duration", type=float, default=0.55)
     args = parser.parse_args()
 
-    detected_bpm, score = load_score(args.score_json)
-    bpm = args.bpm if args.bpm is not None else detected_bpm
     synth = start_synth(args.gain, args.sf2_path)
     try:
-        play(score, synth, bpm, max(0.0, args.start_beat), args.release_multiplier)
+        if args.single_note:
+            play_single_note(args.single_note, synth, args.duration)
+        else:
+            if args.score_json is None:
+                raise ValueError("score_json is required unless --single-note is used")
+            detected_bpm, score = load_score(args.score_json)
+            bpm = args.bpm if args.bpm is not None else detected_bpm
+            play(score, synth, bpm, max(0.0, args.start_beat), args.release_multiplier)
     finally:
         synth.delete()
     return 0

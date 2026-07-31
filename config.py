@@ -1,8 +1,9 @@
 import sys
 import pathlib
 
+
 if sys.version_info >= (3, 11):
-    import toml
+    import tomli
 else:
     try:
         import tomli

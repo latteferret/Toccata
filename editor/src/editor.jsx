@@ -49,6 +49,98 @@ const C = {
   danger: "#ff6b6b",
   play: "#7ee787",
   selection: "rgba(96, 200, 255, 0.24)",
+  live: "#ff5fd2",
+};
+
+const THEME_PRESETS = {
+  amber: {
+    name: "Obsidian Amber",
+    bg: "#0f1117",
+    surface: "#171b24",
+    panel: "#111620",
+    grid: "#1e2330",
+    gridBeat: "#252d3e",
+    gridBar: "#2e3a52",
+    keyWhite: "#dfe6f3",
+    keyBlack: "#151923",
+    keyLabel: "#70809f",
+    text: "#c8d4f0",
+    textDim: "#69748d",
+    accent: "#f0a832",
+    noteFill: "#f0a832",
+    noteStroke: "#c8841a",
+    noteSelect: "#60c8ff",
+    danger: "#ff6b6b",
+    play: "#7ee787",
+    selection: "rgba(96, 200, 255, 0.24)",
+    live: "#ff5fd2",
+  },
+  aurora: {
+    name: "Aurora Pulse",
+    bg: "#101214",
+    surface: "#18201f",
+    panel: "#101918",
+    grid: "#25302e",
+    gridBeat: "#33413b",
+    gridBar: "#526358",
+    keyWhite: "#e7efe6",
+    keyBlack: "#101918",
+    keyLabel: "#7c948d",
+    text: "#d4eadc",
+    textDim: "#7c918b",
+    accent: "#ffcf5a",
+    noteFill: "#43d39e",
+    noteStroke: "#249469",
+    noteSelect: "#ff6f91",
+    danger: "#ff6b6b",
+    play: "#9cff6e",
+    selection: "rgba(255, 111, 145, 0.22)",
+    live: "#75f5ff",
+  },
+  lacquer: {
+    name: "Lacquer Neon",
+    bg: "#130f14",
+    surface: "#211820",
+    panel: "#181119",
+    grid: "#332331",
+    gridBeat: "#4a3042",
+    gridBar: "#70505d",
+    keyWhite: "#f1e6ef",
+    keyBlack: "#1a1118",
+    keyLabel: "#a17a91",
+    text: "#f2ddec",
+    textDim: "#9c788e",
+    accent: "#ff4d6d",
+    noteFill: "#ffd166",
+    noteStroke: "#d09125",
+    noteSelect: "#4cc9f0",
+    danger: "#ff6b6b",
+    play: "#80ffdb",
+    selection: "rgba(76, 201, 240, 0.23)",
+    live: "#c77dff",
+  },
+  cobalt: {
+    name: "Cobalt Signal",
+    bg: "#0d1113",
+    surface: "#151d25",
+    panel: "#10171d",
+    grid: "#22303a",
+    gridBeat: "#314450",
+    gridBar: "#547078",
+    keyWhite: "#e4edf0",
+    keyBlack: "#111920",
+    keyLabel: "#78909a",
+    text: "#d5e7ef",
+    textDim: "#77909b",
+    accent: "#ffb703",
+    noteFill: "#00b4d8",
+    noteStroke: "#027895",
+    noteSelect: "#fb5607",
+    danger: "#ef476f",
+    play: "#06d6a0",
+    selection: "rgba(251, 86, 7, 0.23)",
+    live: "#f15bb5",
+  },
 };
 
 function clamp(value, min, max) {
@@ -158,10 +250,10 @@ function rangeIntersects(note, start, end) {
   return note.start < end && note.start + note.duration > start;
 }
 
-function PianoKeys({ scrollTop }) {
+function PianoKeys({ onPitchDown }) {
   return (
-    <div style={{ width: KEY_W, height: "100%", overflow: "hidden", background: C.surface }}>
-      <div style={{ transform: `translateY(-${scrollTop}px)` }}>
+    <div style={{ width: KEY_W, height: PITCH_COUNT * ROW_H, overflow: "hidden", background: C.surface }}>
+      <div>
         {Array.from({ length: PITCH_COUNT }, (_, index) => {
           const pitch = PITCH_MAX - index;
           const black = isBlackKey(pitch);
@@ -169,6 +261,12 @@ function PianoKeys({ scrollTop }) {
           return (
             <div
               key={pitch}
+              onMouseDown={(event) => {
+                if (event.button === 0) {
+                  event.stopPropagation();
+                  onPitchDown?.(pitch);
+                }
+              }}
               style={{
                 height: ROW_H,
                 display: "flex",
@@ -177,6 +275,7 @@ function PianoKeys({ scrollTop }) {
                 paddingRight: 5,
                 background: black ? C.keyBlack : "transparent",
                 borderBottom: `1px solid ${octaveMark ? C.gridBeat : C.grid}`,
+                cursor: "pointer",
               }}
             >
               {octaveMark && (
@@ -195,7 +294,6 @@ function PianoKeys({ scrollTop }) {
 function BeatHeader({
   totalBeats,
   beatW,
-  scrollLeft,
   selectionRange,
   playheadBeat,
   onWheel,
@@ -203,20 +301,27 @@ function BeatHeader({
 }) {
   const bars = Math.ceil(totalBeats / 4);
   const width = totalBeats * beatW;
-  const playheadX = playheadBeat * beatW - scrollLeft;
-  const selectionLeft = selectionRange ? Math.min(selectionRange.start, selectionRange.end) * beatW - scrollLeft : 0;
+  const playheadX = playheadBeat * beatW;
+  const selectionLeft = selectionRange ? Math.min(selectionRange.start, selectionRange.end) * beatW : 0;
   const selectionWidth = selectionRange ? Math.abs(selectionRange.end - selectionRange.start) * beatW : 0;
 
   return (
     <div
-      onWheel={onWheel}
-      onMouseDown={onPointerDown}
+      onWheel={(event) => {
+        onWheel(event);
+        event.stopPropagation();
+      }}
+      onMouseDown={(event) => {
+        onPointerDown(event);
+        event.stopPropagation();
+      }}
       style={{
         height: HEADER_H,
         position: "relative",
         overflow: "hidden",
         background: C.surface,
         borderBottom: `1px solid ${C.grid}`,
+        borderLeft: `1px solid ${C.grid}`,
         cursor: "ew-resize",
       }}
     >
@@ -226,7 +331,6 @@ function BeatHeader({
           inset: "0 auto auto 0",
           width,
           height: HEADER_H,
-          transform: `translateX(-${scrollLeft}px)`,
         }}
       >
         <div style={{ height: 12, borderBottom: `1px solid ${C.gridBeat}`, background: C.panel }} />
@@ -340,8 +444,6 @@ export default function ToccataEditor() {
   const [tool, setTool] = useState("select");
   const [bpm, setBpm] = useState(DEMO_SCORE.bpm);
   const [zoom, setZoom] = useState(1);
-  const [scrollLeft, setScrollLeft] = useState(0);
-  const [scrollTop, setScrollTop] = useState(0);
   const [dragging, setDragging] = useState(null);
   const [hover, setHover] = useState(null);
   const [playheadBeat, setPlayheadBeat] = useState(0);
@@ -360,20 +462,153 @@ export default function ToccataEditor() {
   const [activeView, setActiveView] = useState("home");
   const [configData, setConfigData] = useState(null);
   const [configStatus, setConfigStatus] = useState("");
+  const [livePlayback, setLivePlayback] = useState(null);
+  const [undoStack, setUndoStack] = useState([]);
+  const [redoStack, setRedoStack] = useState([]);
+  const [rotation, setRotation] = useState(0);
+  const [playheadFixed, setPlayheadFixed] = useState(false);
+  const [themeName, setThemeName] = useState("amber");
+  const [customTheme, setCustomTheme] = useState(() => ({ ...THEME_PRESETS.amber, name: "Custom" }));
+
+  Object.assign(C, themeName === "custom" ? customTheme : THEME_PRESETS[themeName]);
 
   const scrollRef = useRef(null);
   const canvasAreaRef = useRef(null);
-  const headerRef = useRef(null);
   const playbackRef = useRef({ startBeat: 0, startedAt: 0 });
+  const notesRef = useRef(notes);
+  const lastRotationRef = useRef(rotation);
 
   const beatW = BASE_BEAT_W * zoom;
   const canvasH = PITCH_COUNT * ROW_H;
   const scoreDuration = useMemo(() => getScoreDuration(notesToScore(notes)), [notes]);
   const totalBeats = useMemo(() => Math.max(16, Math.ceil(Math.max(scoreDuration, ...notes.map((n) => n.start + n.duration), playheadBeat) + 4)), [notes, playheadBeat, scoreDuration]);
   const canvasW = totalBeats * beatW;
+  const sheetW = KEY_W + canvasW;
+  const sheetH = HEADER_H + canvasH;
+  const rotated = rotation === 90 || rotation === 270;
+  const visualW = rotated ? sheetH : sheetW;
+  const visualH = rotated ? sheetW : sheetH;
   const selectedNotes = notes.filter((note) => selected.has(note.id));
 
   const exportedScore = useCallback(() => ({ bpm, score: notesToScore(notes) }), [bpm, notes]);
+
+  useEffect(() => {
+    notesRef.current = notes;
+  }, [notes]);
+
+  const logicalLayerStyle = useMemo(() => {
+    const base = {
+      position: "absolute",
+      left: 0,
+      top: 0,
+      width: sheetW,
+      height: sheetH,
+      transformOrigin: "top left",
+    };
+    if (rotation === 90) return { ...base, transform: `translateY(${sheetW}px) rotate(-90deg)` };
+    if (rotation === 180) return { ...base, transform: `translate(${sheetW}px, ${sheetH}px) rotate(180deg)` };
+    if (rotation === 270) return { ...base, transform: `translateX(${sheetH}px) rotate(90deg)` };
+    return base;
+  }, [rotation, sheetH, sheetW]);
+
+  const visualToLogical = useCallback((x, y) => {
+    if (rotation === 90) return { x: clamp(sheetW - y, 0, sheetW), y: clamp(x, 0, sheetH) };
+    if (rotation === 180) return { x: clamp(sheetW - x, 0, sheetW), y: clamp(sheetH - y, 0, sheetH) };
+    if (rotation === 270) return { x: clamp(y, 0, sheetW), y: clamp(sheetH - x, 0, sheetH) };
+    return { x: clamp(x, 0, sheetW), y: clamp(y, 0, sheetH) };
+  }, [rotation, sheetH, sheetW]);
+
+  const logicalToVisual = useCallback((x, y, nextSheetW = sheetW, nextSheetH = sheetH) => {
+    if (rotation === 90) return { x: y, y: nextSheetW - x };
+    if (rotation === 180) return { x: nextSheetW - x, y: nextSheetH - y };
+    if (rotation === 270) return { x: nextSheetH - y, y: x };
+    return { x, y };
+  }, [rotation, sheetH, sheetW]);
+
+  const getPlayheadVisualPosition = useCallback((beat = playheadBeat) => {
+    const x = KEY_W + clamp(beat, 0, totalBeats) * beatW;
+    if (rotation === 90) return { axis: "y", value: sheetW - x, startSide: "end" };
+    if (rotation === 180) return { axis: "x", value: sheetW - x, startSide: "end" };
+    if (rotation === 270) return { axis: "y", value: x, startSide: "start" };
+    return { axis: "x", value: x, startSide: "start" };
+  }, [beatW, playheadBeat, rotation, sheetW, totalBeats]);
+
+  const alignPlayheadToStart = useCallback((beat = playheadBeat) => {
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    const padding = 28;
+    const line = getPlayheadVisualPosition(beat);
+    if (line.axis === "x") {
+      const target =
+        line.startSide === "start" ? line.value - padding : line.value - scroller.clientWidth + padding;
+      scroller.scrollLeft = Math.max(0, target);
+      return;
+    }
+    const target =
+      line.startSide === "start" ? line.value - padding : line.value - scroller.clientHeight + padding;
+    scroller.scrollTop = Math.max(0, target);
+  }, [getPlayheadVisualPosition, playheadBeat]);
+
+  const updatePlayheadScroll = useCallback((beat = playheadBeat) => {
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    if (playheadFixed) {
+      alignPlayheadToStart(beat);
+      return;
+    }
+
+    const padding = 20;
+    const line = getPlayheadVisualPosition(beat);
+    if (line.axis === "x") {
+      const min = scroller.scrollLeft + padding;
+      const max = scroller.scrollLeft + scroller.clientWidth - padding;
+      if (line.value < min || line.value > max) alignPlayheadToStart(beat);
+      return;
+    }
+    const min = scroller.scrollTop + padding;
+    const max = scroller.scrollTop + scroller.clientHeight - padding;
+    if (line.value < min || line.value > max) alignPlayheadToStart(beat);
+  }, [alignPlayheadToStart, getPlayheadVisualPosition, playheadBeat, playheadFixed]);
+
+  function rotateScore(delta) {
+    setRotation((current) => (current + delta + 360) % 360);
+  }
+
+  const commitHistory = useCallback((before, after) => {
+    if (JSON.stringify(before) === JSON.stringify(after)) return;
+    setUndoStack((current) => [...current.slice(-79), { before, after }]);
+    setRedoStack([]);
+  }, []);
+
+  const replaceNotes = useCallback((updater, trackHistory = true) => {
+    setNotes((current) => {
+      const next = typeof updater === "function" ? updater(current) : updater;
+      if (trackHistory) commitHistory(current, next);
+      return next;
+    });
+  }, [commitHistory]);
+
+  const undo = useCallback(() => {
+    setUndoStack((current) => {
+      const entry = current.at(-1);
+      if (!entry) return current;
+      setRedoStack((redoCurrent) => [...redoCurrent, entry]);
+      setNotes(entry.before);
+      setSelected(new Set());
+      return current.slice(0, -1);
+    });
+  }, []);
+
+  const redo = useCallback(() => {
+    setRedoStack((current) => {
+      const entry = current.at(-1);
+      if (!entry) return current;
+      setUndoStack((undoCurrent) => [...undoCurrent, entry]);
+      setNotes(entry.after);
+      setSelected(new Set());
+      return current.slice(0, -1);
+    });
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -400,7 +635,7 @@ export default function ToccataEditor() {
             if (cancelled) return;
             const score = scoreData.score ?? scoreData;
             setBpm(Number(scoreData.bpm ?? 120));
-            setNotes(scoreToNotes(score));
+            replaceNotes(scoreToNotes(score), false);
             setSelected(new Set());
             setPlayheadBeat(0);
           }
@@ -412,6 +647,27 @@ export default function ToccataEditor() {
     loadProjectLists();
     return () => {
       cancelled = true;
+    };
+  }, [replaceNotes]);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function pollPlayback() {
+      try {
+        const response = await fetch("/api/playback");
+        if (response.ok) {
+          const data = await response.json();
+          if (!cancelled) setLivePlayback(data.playback ?? null);
+        }
+      } catch {
+        // Playback highlighting is optional; editing should remain quiet if the API is unavailable.
+      }
+    }
+    pollPlayback();
+    const timer = window.setInterval(pollPlayback, 120);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
     };
   }, []);
 
@@ -449,10 +705,30 @@ export default function ToccataEditor() {
   }, [bpm, isPlaying, totalBeats]);
 
   useEffect(() => {
+    if (!isPlaying) return undefined;
+    const frame = requestAnimationFrame(() => updatePlayheadScroll(playheadBeat));
+    return () => cancelAnimationFrame(frame);
+  }, [isPlaying, playheadBeat, rotation, updatePlayheadScroll]);
+
+  useEffect(() => {
+    const rotationChanged = lastRotationRef.current !== rotation;
+    lastRotationRef.current = rotation;
+    if (!rotationChanged && !playheadFixed) return undefined;
+    const frame = requestAnimationFrame(() => alignPlayheadToStart(playheadBeat));
+    return () => cancelAnimationFrame(frame);
+  }, [alignPlayheadToStart, playheadBeat, playheadFixed, rotation]);
+
+  useEffect(() => {
     const onKeyDown = (event) => {
       const editingText = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName);
       if (editingText) return;
-      if (event.key === "Delete" || event.key === "Backspace") {
+      if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "z") {
+        event.preventDefault();
+        redo();
+      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+        event.preventDefault();
+        undo();
+      } else if (event.key === "Delete" || event.key === "Backspace") {
         deleteSelected();
       } else if (event.key.toLowerCase() === "s" && !event.ctrlKey && !event.metaKey) {
         setTool("select");
@@ -489,16 +765,21 @@ export default function ToccataEditor() {
   }
 
   function getCanvasPos(event) {
-    const rect = canvasAreaRef.current.getBoundingClientRect();
+    const pos = getSheetPos(event);
     return {
-      x: event.clientX - rect.left + scrollLeft,
-      y: event.clientY - rect.top + scrollTop,
+      x: pos.x - KEY_W,
+      y: pos.y - HEADER_H,
     };
   }
 
+  function getSheetPos(event) {
+    const rect = canvasAreaRef.current.getBoundingClientRect();
+    return visualToLogical(event.clientX - rect.left, event.clientY - rect.top);
+  }
+
   function getHeaderBeat(event) {
-    const rect = headerRef.current.getBoundingClientRect();
-    return clamp((event.clientX - rect.left + scrollLeft) / beatW, 0, totalBeats);
+    const pos = getSheetPos(event);
+    return clamp((pos.x - KEY_W) / beatW, 0, totalBeats);
   }
 
   function snapBeat(beat) {
@@ -517,7 +798,7 @@ export default function ToccataEditor() {
   }
 
   function deleteSelected() {
-    setNotes((current) => current.filter((note) => !selected.has(note.id)));
+    replaceNotes((current) => current.filter((note) => !selected.has(note.id)));
     setSelected(new Set());
   }
 
@@ -530,34 +811,36 @@ export default function ToccataEditor() {
       id: createdAt + index,
       start: snapBeat(note.start - copyBeat + playheadBeat),
     }));
-    setNotes((current) => [...current, ...duplicates]);
+    replaceNotes((current) => [...current, ...duplicates]);
     setSelected(new Set(duplicates.map((note) => note.id)));
   }
 
-  function handleScroll(event) {
-    setScrollLeft(event.target.scrollLeft);
-    setScrollTop(event.target.scrollTop);
-  }
-
   function handleHeaderWheel(event) {
+    const logical = getSheetPos(event);
+    if (logical.y > HEADER_H || logical.x < KEY_W) return;
     event.preventDefault();
-    const rect = event.currentTarget.getBoundingClientRect();
-    const localX = event.clientX - rect.left;
-    const currentScrollLeft = scrollRef.current?.scrollLeft ?? scrollLeft;
-    const anchorBeat = (currentScrollLeft + localX) / beatW;
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    const scrollerRect = scroller.getBoundingClientRect();
+    const pointerX = event.clientX - scrollerRect.left;
+    const pointerY = event.clientY - scrollerRect.top;
+    const anchorBeat = clamp((logical.x - KEY_W) / beatW, 0, totalBeats);
     const nextZoom = clamp(zoom * (event.deltaY < 0 ? 1.12 : 1 / 1.12), MIN_ZOOM, MAX_ZOOM);
+    const nextSheetW = KEY_W + totalBeats * BASE_BEAT_W * nextZoom;
+    const anchorVisual = logicalToVisual(KEY_W + anchorBeat * BASE_BEAT_W * nextZoom, logical.y, nextSheetW, sheetH);
     setZoom(nextZoom);
     requestAnimationFrame(() => {
       if (!scrollRef.current) return;
-      scrollRef.current.scrollLeft = Math.max(0, anchorBeat * BASE_BEAT_W * nextZoom - localX);
+      scrollRef.current.scrollLeft = Math.max(0, anchorVisual.x - pointerX);
+      scrollRef.current.scrollTop = Math.max(0, anchorVisual.y - pointerY);
     });
   }
 
   function handleHeaderPointerDown(event) {
     if (event.button !== 0) return;
     const beat = getHeaderBeat(event);
-    const playheadX = playheadBeat * beatW - scrollLeft;
-    const nearPlayhead = Math.abs(event.clientX - event.currentTarget.getBoundingClientRect().left - playheadX) < 8;
+    const logical = getSheetPos(event);
+    const nearPlayhead = Math.abs(logical.x - (KEY_W + playheadBeat * beatW)) < 8;
     if (nearPlayhead) {
       setDragging({ mode: "playhead" });
       setPlayheadBeat(beat);
@@ -572,6 +855,16 @@ export default function ToccataEditor() {
   function handleMouseDown(event) {
     if (event.button !== 0) return;
     setContextMenu(null);
+    const sheetPos = getSheetPos(event);
+    if (sheetPos.y < HEADER_H && sheetPos.x >= KEY_W) {
+      handleHeaderPointerDown(event);
+      return;
+    }
+    if (sheetPos.x < KEY_W && sheetPos.y >= HEADER_H) {
+      previewPitch(snapMidi(sheetPos.y - HEADER_H));
+      return;
+    }
+    if (sheetPos.x < KEY_W || sheetPos.y < HEADER_H) return;
     const pos = getCanvasPos(event);
     const hit = hitTest(pos.x, pos.y);
     const nearPlayhead = Math.abs(pos.x - playheadBeat * beatW) < 6;
@@ -584,7 +877,7 @@ export default function ToccataEditor() {
 
     if (tool === "erase") {
       if (hit) {
-        setNotes((current) => current.filter((note) => note.id !== hit.note.id));
+        replaceNotes((current) => current.filter((note) => note.id !== hit.note.id));
         setSelected((current) => {
           const next = new Set(current);
           next.delete(hit.note.id);
@@ -606,7 +899,7 @@ export default function ToccataEditor() {
           duration: 1 / SUBDIVISIONS,
           velocity: 80,
         };
-        setNotes((current) => [...current, note]);
+        replaceNotes((current) => [...current, note]);
         setSelected(new Set([note.id]));
         setDragging({ mode: "resize", noteId: note.id, startX: pos.x, origDur: note.duration });
       }
@@ -630,7 +923,8 @@ export default function ToccataEditor() {
         noteId: hit.note.id,
         startX: pos.x,
         startY: pos.y,
-        origDur: hit.note.duration,
+          origDur: hit.note.duration,
+          beforeNotes: notes,
         allOrig: notes
           .filter((note) => movingIds.has(note.id))
           .map((note) => ({ id: note.id, start: note.start, midi: note.midi })),
@@ -705,6 +999,9 @@ export default function ToccataEditor() {
   }
 
   function handleMouseUp() {
+    if (dragging?.beforeNotes && ["move", "resize"].includes(dragging.mode)) {
+      commitHistory(dragging.beforeNotes, notesRef.current);
+    }
     if (dragging?.mode === "pan" && !dragging.moved) {
       setSelected(new Set());
     }
@@ -716,12 +1013,20 @@ export default function ToccataEditor() {
 
   function handleContextMenu(event) {
     event.preventDefault();
+    const sheetPos = getSheetPos(event);
+    if (sheetPos.x < KEY_W || sheetPos.y < HEADER_H) return;
     const pos = getCanvasPos(event);
     setContextMenu({
       x: event.clientX,
       y: event.clientY,
       beat: snapBeat(pos.x / beatW),
     });
+  }
+
+  function isLiveNote(note) {
+    if (!livePlayback || Date.now() / 1000 - Number(livePlayback.time ?? 0) > 1.2) return false;
+    const liveNotes = new Set(livePlayback.notes ?? []);
+    return Math.abs(note.start - Number(livePlayback.beat ?? -9999)) < 0.001 && liveNotes.has(note.name);
   }
 
   async function handleLoadScore(path) {
@@ -733,7 +1038,7 @@ export default function ToccataEditor() {
       const data = await response.json();
       const score = data.score ?? data;
       setBpm(Number(data.bpm ?? 120));
-      setNotes(scoreToNotes(score));
+      replaceNotes(scoreToNotes(score), false);
       setSelected(new Set());
       setPlayheadBeat(0);
       setPlayStatus("");
@@ -774,6 +1079,23 @@ export default function ToccataEditor() {
       await fetch("/api/preview/stop", { method: "POST" });
     } catch {
       // The timeline can still stop locally if the dev API is unavailable.
+    }
+  }
+
+  async function previewPitch(midi) {
+    if (!selectedFontPath) {
+      setPlayStatus("请选择一个 .sf2 音色");
+      return;
+    }
+    try {
+      const response = await fetch("/api/preview/note", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sf2Path: selectedFontPath, note: pitchToName(midi), duration: 0.55 }),
+      });
+      if (!response.ok) throw new Error("note preview failed");
+    } catch {
+      setPlayStatus("试听音高失败");
     }
   }
 
@@ -818,7 +1140,7 @@ export default function ToccataEditor() {
       const data = JSON.parse(importText);
       const score = data.score ?? data;
       setBpm(Number(data.bpm ?? 120));
-      setNotes(scoreToNotes(score));
+      replaceNotes(scoreToNotes(score), false);
       setSelected(new Set());
       setPlayheadBeat(0);
       setShowImport(false);
@@ -864,6 +1186,8 @@ export default function ToccataEditor() {
             <ToolbarButton active={tool === "select"} onClick={() => setTool("select")}>Select</ToolbarButton>
             <ToolbarButton active={tool === "draw"} onClick={() => setTool("draw")}>Draw</ToolbarButton>
             <ToolbarButton active={tool === "erase"} onClick={() => setTool("erase")}>Erase</ToolbarButton>
+            <button onClick={undo} disabled={!undoStack.length} style={btnStyle(undoStack.length ? C.gridBeat : C.grid, undoStack.length ? C.text : C.textDim)}>Undo</button>
+            <button onClick={redo} disabled={!redoStack.length} style={btnStyle(redoStack.length ? C.gridBeat : C.grid, redoStack.length ? C.text : C.textDim)}>Redo</button>
           </>
         )}
         <Divider />
@@ -873,6 +1197,29 @@ export default function ToccataEditor() {
               {isPlaying ? "Stop" : "Play"}
             </button>
             <button onClick={() => startPreview(playheadBeat)} style={btnStyle(C.gridBeat, C.text)}>From Line</button>
+            <button
+              onClick={() => rotateScore(90)}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                rotateScore(-90);
+              }}
+              title="Left click: counterclockwise. Right click: clockwise."
+              style={btnStyle(C.gridBeat, C.text)}
+            >
+              Rotate {rotation}°
+            </button>
+            <label style={{ ...labelStyle, display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={playheadFixed}
+                onChange={(event) => {
+                  setPlayheadFixed(event.target.checked);
+                  requestAnimationFrame(() => alignPlayheadToStart(playheadBeat));
+                }}
+                style={{ accentColor: C.play }}
+              />
+              Fixed Line
+            </label>
           </>
         )}
         <label style={labelStyle}>BPM</label>
@@ -910,6 +1257,39 @@ export default function ToccataEditor() {
           style={{ width: 96, accentColor: C.accent }}
         />
         <span style={{ color: C.textDim, fontSize: 11, minWidth: 42 }}>{zoom.toFixed(2)}x</span>
+        <label style={labelStyle}>Theme</label>
+        <select
+          value={themeName}
+          onChange={(event) => setThemeName(event.target.value)}
+          style={selectStyle(150)}
+        >
+          {Object.entries(THEME_PRESETS).map(([key, theme]) => (
+            <option key={key} value={key}>{theme.name}</option>
+          ))}
+          <option value="custom">Custom</option>
+        </select>
+        {["accent", "noteFill", "noteSelect", "play"].map((key) => (
+          <input
+            key={key}
+            type="color"
+            title={key}
+            value={(themeName === "custom" ? customTheme : THEME_PRESETS[themeName])[key]}
+            onChange={(event) => {
+              const source = themeName === "custom" ? customTheme : THEME_PRESETS[themeName];
+              setCustomTheme({ ...source, name: "Custom", [key]: event.target.value });
+              setThemeName("custom");
+            }}
+            style={{
+              width: 24,
+              height: 24,
+              padding: 0,
+              border: `1px solid ${C.gridBeat}`,
+              borderRadius: 5,
+              background: C.panel,
+              cursor: "pointer",
+            }}
+          />
+        ))}
         <div style={{ flex: 1 }} />
         {selected.size > 0 && (
           <>
@@ -936,113 +1316,120 @@ export default function ToccataEditor() {
       {activeView === "editor" && (
       <>
       <div style={{ flex: 1, display: "flex", minHeight: 0 }}>
-        <div style={{ width: KEY_W, flexShrink: 0, display: "flex", flexDirection: "column", borderRight: `1px solid ${C.grid}` }}>
-          <div
-            style={{
-              height: HEADER_H,
-              flexShrink: 0,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              color: C.textDim,
-              fontSize: 9,
-              letterSpacing: "0.1em",
-              background: C.surface,
-              borderBottom: `1px solid ${C.grid}`,
-            }}
-          >
-            PITCH
-          </div>
-          <div style={{ flex: 1, minHeight: 0 }}>
-            <PianoKeys scrollTop={scrollTop} />
-          </div>
-        </div>
-
         <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
-          <div ref={headerRef}>
-            <BeatHeader
-              totalBeats={totalBeats}
-              beatW={beatW}
-              scrollLeft={scrollLeft}
-              selectionRange={selectionRange}
-              playheadBeat={playheadBeat}
-              onWheel={handleHeaderWheel}
-              onPointerDown={handleHeaderPointerDown}
-            />
-          </div>
-          <div ref={scrollRef} onScroll={handleScroll} style={{ flex: 1, overflow: "auto", position: "relative" }}>
+          <div ref={scrollRef} style={{ flex: 1, overflow: "auto", position: "relative", background: C.bg }}>
             <div
               ref={canvasAreaRef}
+              onWheel={handleHeaderWheel}
               onMouseDown={handleMouseDown}
               onContextMenu={handleContextMenu}
               style={{
-                width: canvasW,
-                height: canvasH,
+                width: visualW,
+                height: visualH,
                 position: "relative",
                 cursor: tool === "draw" ? "crosshair" : tool === "erase" ? "not-allowed" : dragging?.mode === "pan" ? "grabbing" : "default",
               }}
             >
-              <GridCanvas totalBeats={totalBeats} beatW={beatW} width={canvasW} height={canvasH} />
-              {selectionRange && (
+              <div style={logicalLayerStyle}>
                 <div
                   style={{
                     position: "absolute",
-                    left: Math.min(selectionRange.start, selectionRange.end) * beatW,
+                    left: 0,
                     top: 0,
-                    width: Math.abs(selectionRange.end - selectionRange.start) * beatW,
-                    height: canvasH,
-                    background: C.selection,
-                    pointerEvents: "none",
+                    width: KEY_W,
+                    height: HEADER_H,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    color: C.textDim,
+                    fontSize: 9,
+                    letterSpacing: "0.1em",
+                    background: C.surface,
+                    borderRight: `1px solid ${C.grid}`,
+                    borderBottom: `1px solid ${C.grid}`,
                   }}
-                />
-              )}
-              <svg style={{ position: "absolute", inset: 0, width: canvasW, height: canvasH, overflow: "visible", pointerEvents: "none" }}>
-                {notes.map((note) => {
-                  const { x, y, w, h } = noteRect(note);
-                  const isSelected = selected.has(note.id);
-                  const isHovered = hover === note.id;
-                  const velocityAlpha = 0.45 + (note.velocity / 127) * 0.55;
-                  return (
-                    <g key={note.id}>
-                      <rect
-                        x={x + 1}
-                        y={y + 1}
-                        width={Math.max(2, w - 1)}
-                        height={h - 2}
-                        rx={2}
-                        fill={isSelected ? C.noteSelect : C.noteFill}
-                        fillOpacity={isSelected ? 0.96 : velocityAlpha}
-                        stroke={isSelected ? "#a0e0ff" : C.noteStroke}
-                        strokeWidth={isSelected ? 1.5 : 0.5}
-                      />
-                      <rect
-                        x={x + 1}
-                        y={y + h - 3}
-                        width={Math.max(2, (w - 1) * (note.velocity / 127))}
-                        height={2}
-                        fill="#ffffff"
-                        fillOpacity={0.35}
-                      />
-                      {w > 24 && (
-                        <text x={x + 4} y={y + h - 4} fontSize={9} fill={isSelected ? "#001830" : C.bg} fontFamily="monospace">
-                          {note.name}
-                        </text>
-                      )}
-                      {(isSelected || isHovered) && w > 12 && (
-                        <rect x={x + w - 5} y={y + 2} width={4} height={h - 4} rx={1} fill="#ffffff" fillOpacity={0.28} />
-                      )}
-                    </g>
-                  );
-                })}
-                <line
-                  x1={playheadBeat * beatW}
-                  y1={0}
-                  x2={playheadBeat * beatW}
-                  y2={canvasH}
-                  stroke={C.play}
-                  strokeWidth={2}
-                />
-              </svg>
+                >
+                  PITCH
+                </div>
+                <div style={{ position: "absolute", left: KEY_W, top: 0, width: canvasW, height: HEADER_H }}>
+                  <BeatHeader
+                    totalBeats={totalBeats}
+                    beatW={beatW}
+                    selectionRange={selectionRange}
+                    playheadBeat={playheadBeat}
+                    onWheel={handleHeaderWheel}
+                    onPointerDown={handleHeaderPointerDown}
+                  />
+                </div>
+                <div style={{ position: "absolute", left: 0, top: HEADER_H, width: KEY_W, height: canvasH }}>
+                  <PianoKeys onPitchDown={previewPitch} />
+                </div>
+                <div style={{ position: "absolute", left: KEY_W, top: HEADER_H, width: canvasW, height: canvasH }}>
+                  <GridCanvas totalBeats={totalBeats} beatW={beatW} width={canvasW} height={canvasH} />
+                  {selectionRange && (
+                    <div
+                      style={{
+                        position: "absolute",
+                        left: Math.min(selectionRange.start, selectionRange.end) * beatW,
+                        top: 0,
+                        width: Math.abs(selectionRange.end - selectionRange.start) * beatW,
+                        height: canvasH,
+                        background: C.selection,
+                        pointerEvents: "none",
+                      }}
+                    />
+                  )}
+                  <svg style={{ position: "absolute", inset: 0, width: canvasW, height: canvasH, overflow: "visible", pointerEvents: "none" }}>
+                    {notes.map((note) => {
+                      const { x, y, w, h } = noteRect(note);
+                      const isSelected = selected.has(note.id);
+                      const isHovered = hover === note.id;
+                      const live = isLiveNote(note);
+                      const velocityAlpha = 0.45 + (note.velocity / 127) * 0.55;
+                      return (
+                        <g key={note.id}>
+                          <rect
+                            x={x + 1}
+                            y={y + 1}
+                            width={Math.max(2, w - 1)}
+                            height={h - 2}
+                            rx={2}
+                            fill={live ? C.live : isSelected ? C.noteSelect : C.noteFill}
+                            fillOpacity={live || isSelected ? 0.96 : velocityAlpha}
+                            stroke={live ? "#ffd1f4" : isSelected ? "#a0e0ff" : C.noteStroke}
+                            strokeWidth={live ? 2 : isSelected ? 1.5 : 0.5}
+                            style={{ filter: live ? "drop-shadow(0 0 7px rgba(255, 95, 210, 0.9))" : "none" }}
+                          />
+                          <rect
+                            x={x + 1}
+                            y={y + h - 3}
+                            width={Math.max(2, (w - 1) * (note.velocity / 127))}
+                            height={2}
+                            fill="#ffffff"
+                            fillOpacity={0.35}
+                          />
+                          {w > 24 && (
+                            <text x={x + 4} y={y + h - 4} fontSize={9} fill={isSelected ? "#001830" : C.bg} fontFamily="monospace">
+                              {note.name}
+                            </text>
+                          )}
+                          {(isSelected || isHovered) && w > 12 && (
+                            <rect x={x + w - 5} y={y + 2} width={4} height={h - 4} rx={1} fill="#ffffff" fillOpacity={0.28} />
+                          )}
+                        </g>
+                      );
+                    })}
+                    <line
+                      x1={playheadBeat * beatW}
+                      y1={0}
+                      x2={playheadBeat * beatW}
+                      y2={canvasH}
+                      stroke={C.play}
+                      strokeWidth={2}
+                    />
+                  </svg>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -1051,7 +1438,7 @@ export default function ToccataEditor() {
           <Inspector
             selectedNotes={selectedNotes}
             selected={selected}
-            setNotes={setNotes}
+            setNotes={replaceNotes}
           />
         )}
       </div>
@@ -1073,6 +1460,8 @@ export default function ToccataEditor() {
         <span>{roundBeat(totalBeats)} beats</span>
         <span>BPM {bpm}</span>
         <span>Line {roundBeat(playheadBeat)}b</span>
+        <span>Rotation {rotation}°</span>
+        <span>{playheadFixed ? "Fixed line" : "Auto jump"}</span>
         <span>{playStatus}</span>
       </div>
       </>

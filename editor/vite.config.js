@@ -12,10 +12,13 @@ const projectRoot = path.resolve(__dirname, '..')
 const scoresRoot = path.join(projectRoot, 'scores')
 const fontsRoot = path.join(projectRoot, 'fonts')
 const configPath = path.join(projectRoot, 'config.toml')
+const playbackPath = path.join(projectRoot, '.toccata_playback.json')
 const previewScript = path.join(__dirname, 'preview_player.py')
 const previewScorePath = path.join(os.tmpdir(), 'toccata-editor-preview-score.json')
+const previewNoteScorePath = path.join(os.tmpdir(), 'toccata-editor-preview-note-score.json')
 
 let previewProcess = null
+let previewNoteProcess = null
 
 function toWebPath(filePath) {
   return filePath.split(path.sep).join('/')
@@ -73,6 +76,13 @@ function stopPreviewProcess() {
     previewProcess.kill()
   }
   previewProcess = null
+}
+
+function stopPreviewNoteProcess() {
+  if (previewNoteProcess && !previewNoteProcess.killed) {
+    previewNoteProcess.kill()
+  }
+  previewNoteProcess = null
 }
 
 function findPython() {
@@ -164,6 +174,15 @@ function toccataApiPlugin() {
             return
           }
 
+          if (req.method === 'GET' && url.pathname === '/api/playback') {
+            if (!fs.existsSync(playbackPath)) {
+              sendJson(res, 200, { playback: null })
+              return
+            }
+            sendJson(res, 200, { playback: JSON.parse(fs.readFileSync(playbackPath, 'utf8')) })
+            return
+          }
+
           if (req.method === 'POST' && url.pathname === '/api/config') {
             const body = await readBody(req)
             writeConfigToml(body.config ?? {})
@@ -201,6 +220,36 @@ function toccataApiPlugin() {
             previewProcess.stderr.on('data', (chunk) => server.config.logger.error(chunk.toString().trim()))
             previewProcess.on('exit', () => {
               previewProcess = null
+            })
+
+            sendJson(res, 200, { ok: true })
+            return
+          }
+
+          if (req.method === 'POST' && url.pathname === '/api/preview/note') {
+            const body = await readBody(req)
+            const sf2Path = safeJoin(fontsRoot, body.sf2Path)
+            fs.writeFileSync(previewNoteScorePath, JSON.stringify({ bpm: 120, score: [] }), 'utf8')
+            stopPreviewNoteProcess()
+
+            previewNoteProcess = spawn(findPython(), [
+              previewScript,
+              previewNoteScorePath,
+              sf2Path,
+              '--single-note',
+              String(body.note ?? 'C4'),
+              '--duration',
+              String(Number(body.duration ?? 0.55)),
+            ], {
+              cwd: projectRoot,
+              stdio: ['ignore', 'pipe', 'pipe'],
+              windowsHide: true,
+            })
+
+            previewNoteProcess.stdout.on('data', (chunk) => server.config.logger.info(chunk.toString().trim()))
+            previewNoteProcess.stderr.on('data', (chunk) => server.config.logger.error(chunk.toString().trim()))
+            previewNoteProcess.on('exit', () => {
+              previewNoteProcess = null
             })
 
             sendJson(res, 200, { ok: true })

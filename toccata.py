@@ -4,26 +4,59 @@ import keyboard
 import pathlib
 import json
 import config
+import platform
+import time
 
 base = pathlib.Path(__file__).resolve().parent
-dll_dir = base / "native" / "fluidsynth" / "bin"
+system = platform.system()
+if system == "Windows":
+    dll_dir = base / "native" / "windows" / "fluidsynth" / "bin"
+elif system == "Linux":
+    dll_dir = base / "native" / "linux" / "fluidsynth" / "lib"
+else:
+    raise RuntimeError(f"Unsupported platform: {system}")
 if dll_dir.is_dir():
     os.environ["PATH"] = str(dll_dir) + os.pathsep + os.environ["PATH"]
-    os.add_dll_directory(str(dll_dir))
+    if hasattr(os, "add_dll_directory"):
+        os.add_dll_directory(str(dll_dir))
 
 # 让 pyfluidsynth 的 find_library 和 Windows 依赖搜索都能看到它
 os.environ["PATH"] = str(dll_dir) + os.pathsep + os.environ["PATH"]
-os.add_dll_directory(str(dll_dir))
+if hasattr(os, "add_dll_directory"):
+    os.add_dll_directory(str(dll_dir))
 import fluidsynth
+
+NATURAL_TO_SEMITONE = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+
+
+def note_to_midi(name: str) -> int | None:
+    if not name or name == "R":
+        return None
+    letter = name[0].upper()
+    if letter not in NATURAL_TO_SEMITONE:
+        return None
+
+    index = 1
+    accidental = 0
+    while index < len(name) and name[index] in ("#", "b"):
+        accidental += 1 if name[index] == "#" else -1
+        index += 1
+
+    try:
+        octave = int(name[index:])
+    except ValueError:
+        return None
+
+    return 12 * (octave + 1) + NATURAL_TO_SEMITONE[letter] + accidental
+
 
 NOTE_TO_MIDI = {}
 
-for octave in range(0, 8):
-    base = {"C":0,"D":2,"E":4,"F":5,"G":7,"A":9,"B":11}
-    sharps = {"C#":1,"D#":3,"F#":6,"G#":8,"A#":10,"A#":10,"B#":0}
-    for name, semi in {**base, **sharps}.items():
-        midi_num = 12 * (octave + 1) + semi
-        NOTE_TO_MIDI[f"{name}{octave}"] = midi_num
+for octave in range(0, 9):
+    for name in ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B", "B#"):
+        midi_num = note_to_midi(f"{name}{octave}")
+        if midi_num is not None:
+            NOTE_TO_MIDI[f"{name}{octave}"] = midi_num
 
 MIDI_TO_NOTE = {v: k for k, v in NOTE_TO_MIDI.items()}
 
@@ -74,11 +107,11 @@ class Toccata():
         import platform
         system = platform.system()
         if system == "Windows":
-            self.fs.start(driver="dsound")
+            self.fs.start(driver="dsound", midi_driver="")
         elif system == "Darwin":
-            self.fs.start(driver="coreaudio")
+            self.fs.start(driver="coreaudio", midi_driver="")
         else:
-            self.fs.start(driver="alsa")
+            self.fs.start(driver="alsa", midi_driver="")
 
         # loading SF2 timbre font
         self.sfid = self.fs.sfload(sf2_path)
@@ -94,6 +127,8 @@ class Toccata():
         # self.note_duration = 1.8
 
         print(f"[Toccata] scores total: {len(self.score)} ✓")
+
+        self.playback_path = base / ".toccata_playback.json"
 
     def _load_score(self, score_path:str) -> tuple[list, float]:
         with open(score_path, 'r', encoding="utf-8") as f:
@@ -132,6 +167,19 @@ class Toccata():
             t.start()
             self._active_timers[midi_pitch] = t
 
+    def _publish_playback(self, item: dict, beat_pos: float):
+        payload = {
+            "beat": round(float(beat_pos), 3),
+            "notes": [n for n in item.get("notes", []) if n != "R"],
+            "duration": float(item.get("duration", 1.0)),
+            "time": time.time(),
+        }
+        try:
+            with open(self.playback_path, "w", encoding="utf-8") as f:
+                json.dump(payload, f, ensure_ascii=False)
+        except OSError:
+            pass
+
     def _on_keypress(self, event):
         if event.event_type != keyboard.KEY_DOWN:
             return
@@ -165,11 +213,12 @@ class Toccata():
         # ★ 同时显示拍数和秒数
         sec_pos = beat_pos * self.beat_duration
         print(f"[Playing] beat={beat_pos:7.3f}  sec={sec_pos:7.3f}s  {item}")
+        self._publish_playback(item, beat_pos)
 
         for note_name in item["notes"]:
             if note_name == "R":
                 continue
-            midi_pitch = NOTE_TO_MIDI.get(note_name)
+            midi_pitch = note_to_midi(note_name)
             if midi_pitch:
                 self._play_note(midi_pitch, duration, velocity)
 
