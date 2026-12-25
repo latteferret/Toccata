@@ -26,10 +26,22 @@ def load() -> dict:
 
 
 _config = None
+_config_revision = None
+
+
+def revision() -> tuple[int, int]:
+    """返回当前配置文件的变更标识，供热更新逻辑检测保存操作。"""
+    stat = _CONFIG_PATH.stat()
+    return stat.st_mtime_ns, stat.st_size
 
 
 def get() -> dict:
-    global _config
-    if _config is None:
+    global _config, _config_revision
+    try:
+        current_revision = revision()
+    except OSError:
+        current_revision = None
+    if _config is None or current_revision != _config_revision:
         _config = load()
+        _config_revision = current_revision
     return _config

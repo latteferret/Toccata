@@ -21,7 +21,7 @@ reverb_width = 0.8
 
 [performance]
 mode = "points"
-points_per_press = 1
+points_per_press = 15
 points_per_bar = 4
 beats_per_bar = 4
 

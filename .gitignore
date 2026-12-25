@@ -8,6 +8,8 @@ __pycache__/
 
 # 运行时产物
 .toccata_playback.json
+.toccata_backend.json
+.toccata_control.json
 
 # 编辑器
 editor/node_modules/
@@ -24,16 +26,21 @@ build/stems/
 build/torch/
 .local/
 
-# 音色资源：示例音色入库，其余较大的 SF2 保持本地
-fonts/*.sf2
+# 音色资源：只跟踪两款示例音色，其余音色（包括大写 .SF2）保持本地
+fonts/*
 !fonts/Full Grand Piano.sf2
 !fonts/Chinese Guqin Piano-v1.5.sf2
+
+# Windows 版解压出来的重复运行时；Git 跟踪 native/windows/fluidsynth/
+native/fluidsynth/
 
 # 音频输入：保留目录，但音频本身不入库
 audios/*
 !audios/.gitkeep
 
-# 过程产物（可由原始音频/MIDI 重新生成）
+# 乐谱：只跟踪示例曲目的 MIDI；JSON 过程产物可由转录自动生成
+midis/*
+!midis/Call of Silence*.mid
 scores/*.json
 scores_raw/*.json
 

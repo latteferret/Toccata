@@ -8,6 +8,11 @@ import time
 
 
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from audio_policy import resolve_audio_periods
+
 DLL_DIR = PROJECT_ROOT / "native" / "fluidsynth" / "bin"
 
 system = platform.system()
@@ -59,28 +64,35 @@ def load_score(path: pathlib.Path) -> tuple[float, list[dict]]:
 
 
 def start_synth(gain: float, sf2_path: pathlib.Path) -> fluidsynth.Synth:
-    synth = fluidsynth.Synth(gain=gain, samplerate=44100)
-    # 和主播放器一致：避免默认 64 帧缓冲把 PipeWire quantum 拉低导致 xrun
+    # Windows 输出设备通常为 48kHz，与系统混音器直连；Linux 保持 44.1kHz。
+    sample_rate = 48000 if system == "Windows" else 44100
+    synth = fluidsynth.Synth(gain=gain, samplerate=sample_rate)
+    # 和主播放器一致：Linux 避免 PipeWire quantum 被拉低；Windows WASAPI
+    # 共享模式忽略 period-size，至少用 8 个周期避免过短缓冲造成 underrun。
     synth.setting("audio.period-size", 512)
-    synth.setting("audio.periods", 3)
+    synth.setting("audio.periods", resolve_audio_periods(system, 3))
 
-    system = platform.system()
     if system == "Windows":
-        drivers = ("dsound",)
+        # WASAPI 在 Windows 11 上输出干净；dsound 会按缓冲周期出现不连续/沙哑。
+        # WASAPI 不可用时再退回 dsound。
+        drivers = ("wasapi", "dsound")
     elif system == "Darwin":
         drivers = ("coreaudio",)
     else:
         drivers = ("alsa", "pipewire", "pulseaudio", "jack")
 
     last_error = None
+    used_driver = None
     for driver in drivers:
         try:
             synth.start(driver=driver)
+            used_driver = driver
             break
         except Exception as error:
             last_error = error
     else:
         raise RuntimeError(f"FluidSynth cannot open audio device: {last_error}")
+    print(f"[preview] audio: driver={used_driver} samplerate={sample_rate}", flush=True)
 
     sfid = synth.sfload(str(sf2_path))
     if sfid == -1:
@@ -198,6 +210,55 @@ def play_single_note(note_name: str, synth: fluidsynth.Synth, duration: float) -
     synth.noteoff(0, midi)
 
 
+def run_keyboard(synth: fluidsynth.Synth) -> None:
+    """Keep one synth alive while the editor streams key down/move/up events.
+
+    Notes are counted per pitch so overlapping mouse and touch pointers cannot
+    cut each other off.  The protocol is one JSON object per line on stdin;
+    keeping it out of the command-line path means changing pitch is just a
+    pipe write, not a new Python process and audio-device handshake.
+    """
+    pressed: dict[int, int] = {}
+
+    def release(midi: int) -> None:
+        if pressed.pop(midi, 0):
+            synth.noteoff(0, midi)
+
+    def press(midi: int, velocity: int) -> None:
+        count = pressed.get(midi, 0)
+        pressed[midi] = count + 1
+        if count == 0:
+            synth.noteon(0, midi, max(1, min(127, velocity)))
+
+    print("[preview] keyboard ready", flush=True)
+    try:
+        for line in sys.stdin:
+            if not line.strip():
+                continue
+            try:
+                command = json.loads(line)
+                action = command.get("action")
+                if action == "down":
+                    press(int(command["midi"]), int(command.get("velocity", 100)))
+                elif action == "up":
+                    release(int(command["midi"]))
+                elif action == "move":
+                    release(int(command["from"]))
+                    press(int(command["to"]), int(command.get("velocity", 100)))
+                elif action == "panic":
+                    for midi in list(pressed):
+                        synth.noteoff(0, midi)
+                    pressed.clear()
+                elif action == "quit":
+                    break
+            except (ValueError, KeyError, TypeError) as error:
+                print(f"[preview] keyboard ignored invalid command: {error}", flush=True)
+    finally:
+        for midi in list(pressed):
+            synth.noteoff(0, midi)
+        pressed.clear()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Preview a Toccata score with pyfluidsynth.")
     parser.add_argument("score_json", type=pathlib.Path, nargs="?")
@@ -208,11 +269,15 @@ def main() -> int:
     parser.add_argument("--release-multiplier", type=float, default=1.5)
     parser.add_argument("--single-note", type=str, default=None)
     parser.add_argument("--duration", type=float, default=0.55)
+    parser.add_argument("--keyboard", action="store_true",
+                        help="stay alive and accept note down/move/up JSON lines on stdin")
     args = parser.parse_args()
 
     synth = start_synth(args.gain, args.sf2_path)
     try:
-        if args.single_note:
+        if args.keyboard:
+            run_keyboard(synth)
+        elif args.single_note:
             play_single_note(args.single_note, synth, args.duration)
         else:
             if args.score_json is None:

@@ -756,6 +756,56 @@ def write_source_sidecar(midi_path: str, score_path: str, bpm: float,
     return side
 
 
+def guess_sidecar_midi(score_path, midi_dir=None):
+    """按文件名为一首乐谱寻找原始 MIDI；先精确匹配，再尝试互相包含。"""
+    score_path = pathlib.Path(score_path)
+    midi_dir = pathlib.Path(midi_dir) if midi_dir is not None else (
+        pathlib.Path(__file__).resolve().parent / "midis"
+    )
+    midis = sorted(midi_dir.glob("*.mid*")) if midi_dir.is_dir() else []
+    for midi in midis:
+        if midi.stem == score_path.stem:
+            return midi
+    for midi in midis:
+        if midi.stem in score_path.stem or score_path.stem in midi.stem:
+            return midi
+    return None
+
+
+def generate_missing_source_sidecars(root=None, quiet_existing=True):
+    """补齐 scores/ 下所有缺失的原始 MIDI 旁挂，返回本次写出的文件路径。"""
+    root_path = pathlib.Path(root) if root is not None else pathlib.Path(__file__).resolve().parent
+    scores_dir = root_path / "scores"
+    if not scores_dir.is_dir():
+        return []
+    midi_dir = root_path / "midis"
+    written = []
+    for score in sorted(scores_dir.glob("*.json")):
+        if score.name.endswith((".source.json", ".edits.json")):
+            continue
+        side = scores_dir / (score.stem + ".source.json")
+        if side.exists():
+            if not quiet_existing:
+                print(f"[跳过] {score.name}（已有旁挂）")
+            continue
+        midi = guess_sidecar_midi(score, midi_dir)
+        if not midi:
+            print(f"[跳过] {score.name}（没有匹配的 MIDI，可用 --score/--midi 手动指定）")
+            continue
+        try:
+            data = json.loads(score.read_text(encoding="utf-8"))
+            bpm = float(data.get("bpm", 120.0))
+            if bpm <= 0:
+                raise ValueError("BPM 必须大于 0")
+            out = write_source_sidecar(str(midi), str(score), bpm, 60.0 / bpm)
+            count = len(json.loads(pathlib.Path(out).read_text(encoding="utf-8"))["notes"])
+            print(f"[写出] {out}  ({count} 个原始音符)")
+            written.append(out)
+        except Exception as error:
+            print(f"[跳过] {score.name}（旁挂生成失败: {type(error).__name__}: {error}）")
+    return written
+
+
 def apply_edits(score: list, edits: dict) -> list:
     """把用户手工补的音合并进乐谱。
 
@@ -1069,4 +1119,11 @@ if __name__ == "__main__":
         print(f"[旁挂] {side}")
     except Exception as e:
         print(f"[旁挂] 生成失败（不影响乐谱）: {type(e).__name__}: {e}")
+    # 同时补齐 scores/ 下其它缺失的原始 MIDI 旁挂，避免用户再手动 --all。
+    try:
+        written = generate_missing_source_sidecars(quiet_existing=True)
+        if written:
+            print(f"[旁挂] 已自动补齐 {len(written)} 个缺失的原始 MIDI 旁挂")
+    except Exception as e:
+        print(f"[旁挂] 自动补齐失败（不影响乐谱）: {type(e).__name__}: {e}")
     # print(f"[写出] scores/Call of Silence [钢琴].json  BPM={bpm:.1f}")

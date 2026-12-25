@@ -156,6 +156,49 @@ body {
   animation: playhead-glow 1.8s ease-in-out infinite;
 }
 
+.playhead-line.motion-ripple.is-playing {
+  animation: playhead-ripple 1.15s ease-in-out infinite;
+}
+
+.playhead-line.motion-outline.is-playing {
+  stroke-dasharray: 12 7;
+  animation: playhead-outline 720ms linear infinite;
+}
+
+.playhead-line.motion-aurora.is-playing {
+  animation: playhead-aurora 1.7s ease-in-out infinite;
+}
+
+.playhead-header.is-playing {
+  animation: playhead-header-glow 1.5s ease-in-out infinite;
+}
+
+/* ---------- note playback motion presets ---------- */
+
+.note-core {
+  transition: fill-opacity 120ms ease, stroke-width 120ms ease;
+}
+
+.note-live.motion-glow .note-core {
+  animation: note-glow 900ms ease-in-out infinite;
+}
+
+.note-ripple-ring {
+  pointer-events: none;
+  transform-box: fill-box;
+  transform-origin: center;
+  will-change: transform, opacity;
+  animation: note-ripple 760ms cubic-bezier(0.2, 0.65, 0.3, 1) infinite;
+}
+
+.note-live.motion-outline .note-core {
+  animation: note-outline-flow 720ms linear infinite;
+}
+
+.note-live.motion-aurora .note-core {
+  animation: note-aurora 1.45s ease-in-out infinite;
+}
+
 /* ---------- scrollbars ---------- */
 
 ::-webkit-scrollbar {
@@ -239,6 +282,64 @@ body {
 @keyframes playhead-glow {
   0%, 100% { filter: drop-shadow(0 0 3px currentColor); }
   50% { filter: drop-shadow(0 0 8px currentColor); }
+}
+
+@keyframes playhead-ripple {
+  0%, 100% {
+    filter: drop-shadow(0 0 3px currentColor);
+    stroke-width: 2px;
+  }
+  50% {
+    filter: drop-shadow(0 0 9px currentColor) drop-shadow(0 0 18px currentColor);
+    stroke-width: 4.5px;
+  }
+}
+
+@keyframes playhead-outline {
+  to { stroke-dashoffset: -38; }
+}
+
+@keyframes playhead-aurora {
+  0%, 100% {
+    filter: drop-shadow(0 0 4px currentColor) hue-rotate(0deg);
+  }
+  50% {
+    filter: drop-shadow(0 0 12px currentColor) hue-rotate(75deg);
+  }
+}
+
+@keyframes playhead-header-glow {
+  0%, 100% { filter: drop-shadow(0 0 3px currentColor); opacity: 0.9; }
+  50% { filter: drop-shadow(0 0 8px currentColor); opacity: 1; }
+}
+
+@keyframes note-glow {
+  0%, 100% {
+    filter: drop-shadow(0 0 3px var(--motion-color, #ff5fd2));
+  }
+  50% {
+    filter:
+      drop-shadow(0 0 11px var(--motion-color, #ff5fd2))
+      drop-shadow(0 0 18px var(--motion-color, #ff5fd2));
+  }
+}
+
+@keyframes note-ripple {
+  0% { transform: scale(1); opacity: 0.95; }
+  100% { transform: scale(1.22, 1.7); opacity: 0; }
+}
+
+@keyframes note-outline-flow {
+  to { stroke-dashoffset: -22; }
+}
+
+@keyframes note-aurora {
+  0%, 100% {
+    filter: drop-shadow(0 0 5px var(--motion-color, #ff5fd2)) hue-rotate(0deg) saturate(1.15);
+  }
+  50% {
+    filter: drop-shadow(0 0 12px var(--motion-color, #ff5fd2)) hue-rotate(75deg) saturate(1.5);
+  }
 }
 
 /* ---------- reduced motion ---------- */

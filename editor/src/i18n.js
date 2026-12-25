@@ -1,7 +1,14 @@
 // UI language dictionary. Chinese source strings are the keys; English is used when language === "en".
 export const EN = {
+  "跟随键盘演奏": "Following live keyboard playback",
+  "柔光脉冲": "Soft glow pulse",
+  "涟漪扩散": "Ripple burst",
+  "流光描边": "Flowing outline",
+  "极光渐变": "Aurora gradient",
+  "演奏动效": "Playback motion",
+  "音符与播放线在演奏时的反馈动画样式，仅影响编辑器显示，并会记住你的选择。": "Feedback animation style for notes and the playhead during playback. It only affects the editor display and your choice is remembered.",
   "积分制下触发自动演奏一小节需要累积的积分（默认 4，相当于每按 4 次键演奏 1 小节）。": "Points required to trigger one measure in points mode (default 4, i.e. one measure per 4 key presses).",
-  "勾选后播放线固定在视野中、谱面向左滚动；不勾选时播放线移动、视图跟随。": "When checked, the playhead stays fixed in view and the score scrolls; otherwise the playhead moves and the view follows.",
+  "勾选后播放线固定在视野中，谱面与音符自动向播放线移动；播放时可拖动固定播放线，把它停靠在视野中的其他位置，演奏不会中断或跳转；不勾选时播放线移动、视图跟随。": "When checked, the playhead stays fixed in view while the score and notes move toward it. While playing, drag the fixed line to park it elsewhere in the viewport without interrupting or seeking playback. Otherwise the playhead moves and the view follows.",
   "编辑器预览播放速度（BPM），只影响试听，不会改写乐谱文件。": "Playback tempo (BPM) for editor preview only; it does not modify the score file.",
   "编辑器预览播放使用的 SoundFont 音色库。": "SoundFont used for editor preview playback.",
   "编辑器当前打开的乐谱 JSON 文件。": "The score JSON file currently open in the editor.",
@@ -120,7 +127,24 @@ export const EN = {
   "Normalize（Points 保真规则）": "Normalize (Points fidelity rules)",
   "Normalize（Step 默认规则）": "Normalize (Step defaults)",
   "演奏频率（键/小节）": "Play Rate (keys/bar)",
-  "Left click: counterclockwise. Right click: clockwise.": "Left click: counterclockwise. Right click: clockwise."
+  "光色": "Glow",
+  "动效光色": "Playback motion glow color",
+  "自定义演奏动效的发光颜色；点击右侧按钮可恢复跟随主题。": "Custom glow color for playback motion. Use the reset button beside it to follow the theme again.",
+  "恢复跟随当前主题的演奏动效颜色": "Restore the playback motion color from the current theme",
+  "跟随主题": "Follow theme",
+  "停止 PyCharm 演奏": "Stop PyCharm playback",
+  "正在停止 PyCharm 演奏…": "Stopping PyCharm playback…",
+  "停止后端播放失败": "Failed to stop backend playback",
+  "后端演奏已停止": "Backend playback stopped",
+  "PyCharm 演奏中": "Playing in PyCharm",
+  "后端正在演奏，请先停止 PyCharm 中的播放": "The backend is playing; stop playback in PyCharm first.",
+  "音色已切换并保存": "SoundFont switched and saved",
+  "逆时针旋转 90°": "Rotate counterclockwise 90°",
+  "顺时针旋转 90°": "Rotate clockwise 90°",
+  "顺序播放": "Play in order",
+  "列表循环": "Repeat all",
+  "单曲循环": "Repeat one",
+  "播放模式：{mode}（点击切换）": "Playback mode: {mode} (click to switch)"
 };
 
 export const ZH = {
@@ -180,7 +204,6 @@ export const ZH = {
   "Erase": "擦除",
   "Undo": "撤销",
   "Redo": "重做",
-  "From Line": "从播放线播放",
   "Rotate": "旋转",
   "Fixed Line": "固定播放线",
   "Copy": "复制",
@@ -189,6 +212,11 @@ export const ZH = {
   "Load": "加载",
   "Done": "完成",
   "PITCH": "音高",
+  "音高布局": "Pitch layout",
+  "音高栏的键盘布局风格": "Keyboard layout style for the pitch lane",
+  "选择音高栏的键盘布局风格，可随时切换并自动记住；新的布局只需在布局注册表中添加。": "Choose a keyboard layout for the pitch lane. Your choice is remembered, and new layouts only need to be added to the layout registry.",
+  "钢琴黑白键": "Piano keys",
+  "半音轨道": "Semitone lanes",
   "Custom": "自定义",
   "Import JSON": "导入 JSON",
   "Export JSON": "导出 JSON",
@@ -203,8 +231,7 @@ export const ZH = {
   "Rotation {value}°": "旋转 {value}°",
   "Fixed line": "固定播放线",
   "Auto jump": "自动跟随",
-  "Points {value}/{total}": "积分 {value}/{total}",
-  "Left click: counterclockwise. Right click: clockwise.": "左键：逆时针旋转。右键：顺时针旋转。"
+  "Points {value}/{total}": "积分 {value}/{total}"
 };
 
 export function translate(lang, text, vars) {

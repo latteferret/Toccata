@@ -13,12 +13,17 @@ const scoresRoot = path.join(projectRoot, 'scores')
 const fontsRoot = path.join(projectRoot, 'fonts')
 const configPath = path.join(projectRoot, 'config.toml')
 const playbackPath = path.join(projectRoot, '.toccata_playback.json')
+const runtimePath = path.join(projectRoot, '.toccata_backend.json')
+const controlPath = path.join(projectRoot, '.toccata_control.json')
 const previewScript = path.join(__dirname, 'preview_player.py')
 const previewScorePath = path.join(os.tmpdir(), 'toccata-editor-preview-score.json')
 const previewNoteScorePath = path.join(os.tmpdir(), 'toccata-editor-preview-note-score.json')
+const runtimeHeartbeatTimeoutSeconds = 1.2
 
 let previewProcess = null
 let previewNoteProcess = null
+let keyboardProcess = null
+let keyboardSignature = null
 
 function toWebPath(filePath) {
   return filePath.split(path.sep).join('/')
@@ -78,6 +83,7 @@ function stopPreviewProcess() {
     previewProcess.kill()
   }
   previewProcess = null
+  stopKeyboardProcess()
 }
 
 function stopPreviewNoteProcess() {
@@ -85,6 +91,94 @@ function stopPreviewNoteProcess() {
     previewNoteProcess.kill()
   }
   previewNoteProcess = null
+}
+
+// The piano keys share one long-lived synth. Spawning a player for every
+// pointermove costs hundreds of milliseconds and was the reason dragging felt
+// heavy compared with pressing a key once.
+function stopKeyboardProcess() {
+  const child = keyboardProcess
+  keyboardProcess = null
+  keyboardSignature = null
+  if (!child || child.exitCode !== null) return
+  try {
+    child.stdin.write(`${JSON.stringify({ action: 'quit' })}\n`)
+    child.stdin.end()
+  } catch {
+    // The process may have exited between the check and the write.
+  }
+  const timer = setTimeout(() => {
+    if (child.exitCode === null) child.kill()
+  }, 300)
+  timer.unref?.()
+}
+
+function ensureKeyboardProcess(sf2Path, gain) {
+  const signature = `${path.resolve(sf2Path)}|${gain}`
+  if (keyboardProcess && keyboardProcess.exitCode === null
+    && !keyboardProcess.killed && keyboardSignature === signature) {
+    return keyboardProcess
+  }
+  stopKeyboardProcess()
+  const child = spawn(findPython(), [
+    previewScript,
+    previewScorePath,
+    sf2Path,
+    '--keyboard',
+    '--gain',
+    String(gain),
+  ], {
+    cwd: projectRoot,
+    stdio: ['pipe', 'pipe', 'pipe'],
+    windowsHide: true,
+  })
+  keyboardProcess = child
+  keyboardSignature = signature
+  child.stdout.on('data', (chunk) => console.log(chunk.toString().trim()))
+  child.stderr.on('data', (chunk) => console.error(chunk.toString().trim()))
+  child.stdin.on('error', () => {})
+  child.on('exit', () => {
+    if (keyboardProcess === child) {
+      keyboardProcess = null
+      keyboardSignature = null
+    }
+  })
+  return child
+}
+
+function sendKeyboardCommand(command) {
+  const child = keyboardProcess
+  if (!child || child.exitCode !== null || child.killed || !child.stdin.writable) return false
+  child.stdin.write(`${JSON.stringify(command)}\n`)
+  return true
+}
+
+function readBackendRuntime() {
+  try {
+    const state = JSON.parse(fs.readFileSync(runtimePath, 'utf8'))
+    const age = Date.now() / 1000 - Number(state.time ?? 0)
+    const active = state.running === true && Number.isFinite(age) && age >= -1 && age <= runtimeHeartbeatTimeoutSeconds
+    return { ...state, active }
+  } catch {
+    return null
+  }
+}
+
+function requestBackendStop() {
+  const temporary = `${controlPath}.${process.pid}.tmp`
+  const request = {
+    action: 'stop',
+    requested_at: Date.now() / 1000,
+    request_id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+  }
+  try {
+    fs.writeFileSync(temporary, JSON.stringify(request), 'utf8')
+    fs.renameSync(temporary, controlPath)
+  } finally {
+    try {
+      if (fs.existsSync(temporary)) fs.unlinkSync(temporary)
+    } catch {}
+  }
 }
 
 function findPython() {
@@ -218,7 +312,16 @@ function writeConfigToml(config) {
     }
     lines.push('')
   }
-  fs.writeFileSync(configPath, lines.join('\n'), 'utf8')
+  // 先写临时文件再原子替换：正在运行的 Toccata 轮询配置时不会读到半份 TOML。
+  const tempPath = `${configPath}.${process.pid}.tmp`
+  try {
+    fs.writeFileSync(tempPath, lines.join('\n'), 'utf8')
+    fs.renameSync(tempPath, configPath)
+  } finally {
+    try {
+      if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath)
+    } catch {}
+  }
 }
 
 function toccataApiPlugin() {
@@ -267,11 +370,22 @@ function toccataApiPlugin() {
           }
 
           if (req.method === 'GET' && url.pathname === '/api/playback') {
-            if (!fs.existsSync(playbackPath)) {
-              sendJson(res, 200, { playback: null })
-              return
+            let playback = null
+            if (fs.existsSync(playbackPath)) {
+              try {
+                playback = JSON.parse(fs.readFileSync(playbackPath, 'utf8'))
+              } catch {
+                // 下一个轮询周期再读；后端用原子替换写快照。
+              }
             }
-            sendJson(res, 200, { playback: JSON.parse(fs.readFileSync(playbackPath, 'utf8')) })
+            sendJson(res, 200, { playback, backend: readBackendRuntime() })
+            return
+          }
+
+          if (req.method === 'POST' && url.pathname === '/api/backend/stop') {
+            const running = readBackendRuntime()?.active === true
+            if (running) requestBackendStop()
+            sendJson(res, 200, { ok: true, stopping: running })
             return
           }
 
@@ -345,6 +459,10 @@ function toccataApiPlugin() {
 
           if (req.method === 'POST' && url.pathname === '/api/preview/play') {
             const body = await readBody(req)
+            if (readBackendRuntime()?.active) {
+              sendJson(res, 409, { error: 'PyCharm 正在演奏，请先停止后端播放' })
+              return
+            }
             const sf2Path = safeJoin(fontsRoot, body.sf2Path)
             fs.writeFileSync(previewScorePath, JSON.stringify(body.score, null, 2), 'utf8')
             stopPreviewProcess()
@@ -357,6 +475,10 @@ function toccataApiPlugin() {
               String(Number(body.startBeat ?? 0)),
               '--bpm',
               String(Number(body.bpm ?? body.score?.bpm ?? 120)),
+              '--gain',
+              String(Number(body.gain ?? 0.8)),
+              '--release-multiplier',
+              String(Number(body.releaseMultiplier ?? 1.5)),
             ], {
               cwd: projectRoot,
               stdio: ['ignore', 'pipe', 'pipe'],
@@ -375,6 +497,10 @@ function toccataApiPlugin() {
 
           if (req.method === 'POST' && url.pathname === '/api/preview/note') {
             const body = await readBody(req)
+            if (readBackendRuntime()?.active) {
+              sendJson(res, 409, { error: 'PyCharm 正在演奏，请先停止后端播放' })
+              return
+            }
             const sf2Path = safeJoin(fontsRoot, body.sf2Path)
             fs.writeFileSync(previewNoteScorePath, JSON.stringify({ bpm: 120, score: [] }), 'utf8')
             stopPreviewNoteProcess()
@@ -400,6 +526,53 @@ function toccataApiPlugin() {
             })
 
             sendJson(res, 200, { ok: true })
+            return
+          }
+
+          if (req.method === 'POST' && url.pathname === '/api/preview/key') {
+            const body = await readBody(req)
+            const action = String(body.action ?? '')
+            if (['panic', 'all-off'].includes(action)) {
+              stopKeyboardProcess()
+              sendJson(res, 200, { ok: true })
+              return
+            }
+            if (action === 'up') {
+              sendKeyboardCommand({ action: 'up', midi: Math.round(Number(body.midi)) })
+              sendJson(res, 200, { ok: true })
+              return
+            }
+            if (!['down', 'move'].includes(action)) {
+              sendJson(res, 400, { error: 'Unknown keyboard action' })
+              return
+            }
+            if (readBackendRuntime()?.active) {
+              sendJson(res, 409, { error: 'PyCharm 正在演奏，请先停止后端播放' })
+              return
+            }
+            const midi = Math.round(Number(action === 'move' ? body.from : body.midi))
+            const target = Math.round(Number(body.to))
+            if (!Number.isFinite(midi)) {
+              sendJson(res, 400, { error: 'Invalid MIDI note' })
+              return
+            }
+            if (!Number.isFinite(target) && action === 'move') {
+              sendKeyboardCommand({ action: 'up', midi })
+              sendJson(res, 200, { ok: true })
+              return
+            }
+            const sf2Path = safeJoin(fontsRoot, body.sf2Path)
+            if (!fs.existsSync(sf2Path)) {
+              sendJson(res, 404, { error: 'SF2 文件不存在' })
+              return
+            }
+            const gain = Math.max(0.05, Math.min(2, Number(body.gain ?? 0.8)))
+            ensureKeyboardProcess(sf2Path, gain)
+            const velocity = Math.max(1, Math.min(127, Math.round(Number(body.velocity ?? 100))))
+            const sent = sendKeyboardCommand(action === 'move'
+              ? { action: 'move', from: midi, to: target, velocity }
+              : { action: 'down', midi, velocity })
+            sendJson(res, sent ? 200 : 503, sent ? { ok: true } : { error: '键盘合成器尚未准备好' })
             return
           }
         } catch (error) {

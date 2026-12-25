@@ -8,28 +8,35 @@
 
 实现方式：
   继承主播放器 Toccata（复用 FluidSynth 初始化、音色编配、逐音力度/时值、滚奏），
-  只覆盖按键处理与运行循环——默认模式的 `Toccata` 类完全不改动。
+  只覆盖按键处理、后台小节调度与积分参数热更新。
 """
 from __future__ import annotations
 
 import threading
 import time
 
-import input_backend
 from measures import parse_measures
 from toccata import Toccata
 
 
 class PointsToccata(Toccata):
+    mode = "points"
+    _listening_banner = "[Toccata] 积分制 Listening • Any key to earn points • ESC to Exit"
+
     def __init__(self, *args,
                  points_per_press: int = 1,
                  points_per_bar: int = 4,
                  beats_per_bar: float = 4.0,
                  **kwargs):
         super().__init__(*args, **kwargs)
+        self._setup_points(points_per_press, points_per_bar, beats_per_bar)
+
+    def _setup_points(self, points_per_press: int = 1,
+                      points_per_bar: int = 4,
+                      beats_per_bar: float = 4.0):
         self.points_per_press = max(1, int(points_per_press))
         self.points_per_bar = max(1, int(points_per_bar))
-        self.beats_per_bar = float(beats_per_bar)
+        self.beats_per_bar = max(1.0, float(beats_per_bar))
 
         self.measures = parse_measures(self.score, self.beats_per_bar)
         self.measure_cursor = 0
@@ -40,22 +47,45 @@ class PointsToccata(Toccata):
         print(f"[积分制] 小节 {len(self.measures)} 个，每按一次 +{self.points_per_press} 分，"
               f"满 {self.points_per_bar} 分自动演奏一小节（{self.beats_per_bar:g} 拍）")
 
+    def _on_score_reloaded(self):
+        with self._points_cond:
+            self.measures = parse_measures(self.score, self.beats_per_bar)
+            self.measure_cursor = 0
+
+    def _apply_performance_config(self, old_performance: dict, new_performance: dict):
+        changed = lambda key: old_performance.get(key) != new_performance.get(key)
+        updates = []
+        with self._points_cond:
+            if changed("points_per_press"):
+                value = new_performance.get("points_per_press")
+                if value is not None:
+                    self.points_per_press = max(1, int(value))
+                    updates.append(f"每次按键 +{self.points_per_press} 分")
+            if changed("points_per_bar"):
+                value = new_performance.get("points_per_bar")
+                if value is not None:
+                    self.points_per_bar = max(1, int(value))
+                    updates.append(f"每小节需要 {self.points_per_bar} 分")
+            if changed("beats_per_bar"):
+                value = new_performance.get("beats_per_bar")
+                if value is not None:
+                    self.beats_per_bar = max(1.0, float(value))
+                    self.measures = parse_measures(self.score, self.beats_per_bar)
+                    self.measure_cursor = 0
+                    updates.append(f"每小节 {self.beats_per_bar:g} 拍")
+            if updates:
+                self._points_cond.notify_all()
+        if updates:
+            print("[积分制] 参数已更新: " + "，".join(updates))
+
     def _publish_playback(self, item: dict, beat_pos: float):
-        payload = {
-            "beat": round(float(beat_pos), 3),
-            "notes": [n for n in item.get("notes", []) if n != "R"],
-            "duration": float(item.get("duration", 1.0)),
-            "time": time.time(),
-            "mode": "points",
-            "points": int(self.points),
-            "points_per_bar": int(self.points_per_bar),
-        }
-        try:
-            with open(self.playback_path, "w", encoding="utf-8") as f:
-                import json
-                json.dump(payload, f, ensure_ascii=False)
-        except OSError:
-            pass
+        payload = self._build_playback_payload(item, beat_pos)
+        payload.update(
+            mode="points",
+            points=int(self.points),
+            points_per_bar=int(self.points_per_bar),
+        )
+        self._write_playback(payload)
 
     def _next_playable_measure(self):
         if not self.measures:
@@ -122,29 +152,22 @@ class PointsToccata(Toccata):
                       f"（剩余 {self.points} 分）")
             self._play_measure(measure)
 
-    def run(self):
-        self._scheduler_thread = threading.Thread(target=self._scheduler, daemon=True)
+    def _start_mode_runtime(self):
+        if self._scheduler_thread is not None and self._scheduler_thread.is_alive():
+            return
+        self._stop_event.clear()
+        self._scheduler_thread = threading.Thread(
+            target=self._scheduler, name="toccata-points-scheduler", daemon=True
+        )
         self._scheduler_thread.start()
 
-        source = input_backend.get_source(self.input_backend)
-        print(f"[Toccata] 输入后端: {type(source).__name__}")
-        source.hook(self._on_keypress)
-        print("[Toccata] 积分制 Listening • Any key to earn points • ESC to Exit")
-        try:
-            source.wait("esc")
-        except KeyboardInterrupt:
-            print("\n[Toccata] 收到中断，正在退出")
-        finally:
-            self._stop_event.set()
-            with self._points_cond:
-                self._points_cond.notify_all()
-            source.stop()
-            with self._timer_lock:
-                for t in self._active_timers.values():
-                    t.cancel()
-                self._active_timers.clear()
-            try:
-                self.fs.delete()
-            except Exception:
-                pass
-            print("[Toccata] FluidSynth release and quit")
+    def _stop_mode_runtime(self):
+        self._stop_event.set()
+        with self._points_cond:
+            self._points_cond.notify_all()
+        thread = self._scheduler_thread
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=2.0)
+            if thread.is_alive():
+                print("[积分制] 后台调度器仍在收尾，将在当前小节结束后停止")
+        self._scheduler_thread = None

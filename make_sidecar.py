@@ -18,15 +18,7 @@ ROOT = pathlib.Path(__file__).resolve().parent
 
 
 def guess_midi(score_path: pathlib.Path):
-    stem = score_path.stem
-    for midi in sorted((ROOT / "midis").glob("*.mid*")):
-        if midi.stem == stem:
-            return midi
-    # 退一步：文件名互相包含也算（例如 "Call of Silence [钢琴]"）
-    for midi in sorted((ROOT / "midis").glob("*.mid*")):
-        if midi.stem in stem or stem in midi.stem:
-            return midi
-    return None
+    return T.guess_sidecar_midi(score_path, ROOT / "midis")
 
 
 def build(score_path: pathlib.Path, midi_path: pathlib.Path):
@@ -55,18 +47,7 @@ def main():
     if not a.all:
         raise SystemExit("需要 --all 或 --score")
 
-    scores = sorted((ROOT / "scores").glob("*.json"))
-    for score in scores:
-        if score.name.endswith((".source.json", ".edits.json")):
-            continue
-        if (ROOT / "scores" / (score.stem + ".source.json")).exists():
-            print(f"[跳过] {score.name}（已有旁挂）")
-            continue
-        midi = guess_midi(score)
-        if not midi:
-            print(f"[跳过] {score.name}（没有匹配的 MIDI，可用 --score/--midi 手动指定）")
-            continue
-        build(score, midi)
+    T.generate_missing_source_sidecars(ROOT, quiet_existing=False)
 
 
 if __name__ == "__main__":
