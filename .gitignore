@@ -13,7 +13,8 @@ __pycache__/
 editor/node_modules/
 editor/.npm-cache/
 editor/dist/
-build/
+build/*
+!build/.gitkeep
 
 # 转谱/分离的本地缓存与产物
 .cache/
@@ -23,12 +24,16 @@ build/stems/
 build/torch/
 .local/
 
-# 资源文件（本地自备，不入库）
-audios/
+# 音色资源：示例音色入库，其余较大的 SF2 保持本地
 fonts/*.sf2
+!fonts/Full Grand Piano.sf2
+!fonts/Chinese Guqin Piano-v1.5.sf2
+
+# 音频输入：保留目录，但音频本身不入库
+audios/*
+!audios/.gitkeep
 
 # 过程产物（可由原始音频/MIDI 重新生成）
-midis/*.mid
 scores/*.json
 scores_raw/*.json
 
