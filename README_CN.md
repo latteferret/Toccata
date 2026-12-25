@@ -74,16 +74,27 @@ Toccata 提供可视化乐谱编辑器，用于查看和编辑生成的乐谱。
 
 ### Python
 
-需要 Python 3.x。
+需要 Python 3.10 以上（转谱模型需要 3.12）。
 
-安装 Python 依赖：
+安装运行时依赖（推荐用项目自带的 `uv` 环境）：
 
 ```bash
-pip install keyboard pyfluidsynth pretty_midi basic-pitch
+uv sync          # 按 uv.lock 创建 .venv
+./run.sh         # 用 .venv 启动，避免误用系统 Python
+```
+
+等价的手动安装：
+
+```bash
+pip install keyboard pyfluidsynth pretty_midi tomli
 ```
 
 > **注意：** Python 软件包名称是 `pyfluidsynth`，而不是 `fluidsynth`。
 > 两者名称相似，但实际上是不同的软件包。
+
+**关于转谱模型（PyTorch）**：`piano_transcription_inference` 与 `basic-pitch`
+只在"音频 → MIDI"这一步用到，而且体积很大（PyTorch 约 1GB），所以**不作为项目依赖**，
+单独建环境安装即可，详见下文「将音频转换为 MIDI」。
 
 ### SoundFont
 
@@ -123,15 +134,41 @@ ESC
 
 #### 第一步 — 将音频转换为 MIDI
 
-使用 ai-midi：
+有两种来源可选，效果差别很大：
 
-[ai-midi](https://ai-midi.com/)
+**方案 A：ai-midi（在线服务，最省事）**
 
-将音频转换为 MIDI 文件，并将生成的 `.mid` 文件放入：
+[ai-midi](https://ai-midi.com/) 把音频转成 MIDI，把生成的 `.mid` 放进 `midis/`。
+优点是无需本地环境，缺点是识别精度一般，会产生较多幻影音和碎片。
 
-```text
-midis/
+**方案 B：piano_transcription_inference（本地，推荐）**
+
+基于 PyTorch、用 MAESTRO 钢琴数据集训练的转谱模型，对钢琴录音明显更准
+（在《Call of Silence》上，检测到的音符是 ai-midi 的近两倍）。
+
+它依赖 PyTorch，体积较大，所以**不放进项目主依赖**，单独建一个环境：
+
+```bash
+uv venv --python 3.12 .venv-transcribe
+uv pip install --python .venv-transcribe/bin/python \
+    torch --index-url https://download.pytorch.org/whl/cpu
+uv pip install --python .venv-transcribe/bin/python \
+    piano_transcription_inference audioread
+
+# 关键：模型要求 16kHz 单声道，采样率不对会让整条时间轴被拉长
+ffmpeg -y -i "audios/xxx.mp3" -ac 1 -ar 16000 build/xxx_16k.wav
+
+MPLCONFIGDIR=/tmp/mpl HOME="$PWD" .venv-transcribe/bin/python - <<'PY'
+import soundfile as sf
+from piano_transcription_inference import PianoTranscription
+audio, sr = sf.read("build/xxx_16k.wav", dtype="float32")
+assert sr == 16000, "模型只接受 16kHz"
+PianoTranscription(device="cpu").transcribe(audio, "midis/xxx.mid")
+PY
 ```
+
+> 注意：`piano_transcription_inference` 自带的 `load_audio()` 与新版 librosa 不兼容，
+> 上例直接用 `soundfile` 读取，绕开这个函数。
 
 #### 第二步 — 运行转谱处理流程
 
@@ -146,6 +183,23 @@ scores/your_piece.json
 ```
 
 其中包含 BPM 信息。
+
+#### 辅助工具
+
+| 工具 | 用途 |
+|---|---|
+| `diagnose.py` | 逐个音追踪它在哪个阶段被丢弃，输出 CSV 清单 |
+| `render.py` | 把乐谱或 MIDI 离线渲染成 WAV，用于 A/B 对比 |
+| `run.sh` | 用项目虚拟环境启动，避免误用系统 Python |
+
+```bash
+# 对比"原曲"和"生成的乐谱"
+python render.py --midi  "midis/xxx.mid"             -o build/原曲.wav
+python render.py --score "scores/xxx.json"           -o build/乐谱.wav
+
+# 看丢音发生在哪一步
+python diagnose.py --midi midis/xxx.mid --csv build/lost.csv
+```
 
 ---
 
@@ -195,8 +249,29 @@ Toccata 使用轻量化 JSON 格式保存乐谱。
 | `duration` | 音符持续时间，单位为拍               |
 | `velocity` | MIDI 力度，范围为 1–127         |
 | `type`     | 可选的结构信息，例如 `phrase_break` |
+| `velocities` | 可选。每个音各自的力度，与 `notes` 一一对应 |
+| `durations`  | 可选。每个音各自的时值（拍），与 `notes` 一一对应 |
+| `roll`       | 可选。为 `true` 时按顺序"滚奏"而不是同时按下（琶音） |
 
 其中 `duration: 1.0` 表示在当前 BPM 下的一个四分音符。
+
+**关于表现力**：一个和弦里各声部的力度可以差 40 以上、时值可以差一两秒。
+如果只存一个 `velocity` / `duration`，这些差异会被抹平，听起来会"没有灵魂"。
+所以当一个事件内部的力度或时值不一致时，会额外写出 `velocities` / `durations` 数组：
+
+```json
+{
+  "notes": ["E2", "B2", "E3", "E4", "B4"],
+  "start": 12.25,
+  "duration": 4.0,
+  "velocity": 92,
+  "velocities": [68, 70, 76, 92, 82],
+  "durations": [4.0, 4.0, 4.0, 4.0, 2.06],
+  "roll": true
+}
+```
+
+旧播放器会忽略这两个字段（向后兼容）；新播放器按每个音自己的力度与时值发声。
 
 `phrase_break` 用于表示乐句之间的结构性停顿，播放时会自动跳过。
 

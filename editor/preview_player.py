@@ -60,18 +60,70 @@ def load_score(path: pathlib.Path) -> tuple[float, list[dict]]:
 
 def start_synth(gain: float, sf2_path: pathlib.Path) -> fluidsynth.Synth:
     synth = fluidsynth.Synth(gain=gain, samplerate=44100)
+    # 和主播放器一致：避免默认 64 帧缓冲把 PipeWire quantum 拉低导致 xrun
+    synth.setting("audio.period-size", 512)
+    synth.setting("audio.periods", 3)
+
     system = platform.system()
     if system == "Windows":
-        synth.start(driver="dsound")
+        drivers = ("dsound",)
     elif system == "Darwin":
-        synth.start(driver="coreaudio")
+        drivers = ("coreaudio",)
     else:
-        synth.start(driver="alsa")
+        drivers = ("alsa", "pipewire", "pulseaudio", "jack")
+
+    last_error = None
+    for driver in drivers:
+        try:
+            synth.start(driver=driver)
+            break
+        except Exception as error:
+            last_error = error
+    else:
+        raise RuntimeError(f"FluidSynth cannot open audio device: {last_error}")
 
     sfid = synth.sfload(str(sf2_path))
     if sfid == -1:
         raise FileNotFoundError(f"SF2 load failed: {sf2_path}")
-    synth.program_select(0, sfid, bank=0, preset=0)
+
+    # 自动找第一个可用预设：很多 SF2（例如 Arianna's Violin）的预设不在 bank 0 / preset 0
+    chosen = None
+    for bank in range(0, 129):
+        for preset in range(0, 129):
+            try:
+                name = synth.sfpreset_name(sfid, bank, preset)
+            except Exception:
+                continue
+            if name:
+                chosen = (bank, preset, name)
+                break
+        if chosen:
+            break
+    if chosen is None:
+        raise RuntimeError(f"SoundFont 里找不到任何预设: {sf2_path}")
+    bank, preset, name = chosen
+    result = synth.program_select(0, sfid, bank, preset)
+    if result == -1:
+        raise RuntimeError(f"program_select failed: bank={bank} preset={preset}")
+    print(f"[preview] preset: bank={bank} preset={preset} {name}", flush=True)
+
+    # 与主播放器一致的混响设置
+    try:
+        import tomllib
+        with open(PROJECT_ROOT / "config.toml", "rb") as handle:
+            player = tomllib.load(handle).get("player", {})
+        level = max(0.0, min(1.0, float(player.get("reverb_level", 0.35))))
+        if level > 0:
+            synth.set_reverb(
+                float(player.get("reverb_roomsize", 0.65)),
+                float(player.get("reverb_damping", 0.35)),
+                float(player.get("reverb_width", 0.8)),
+                level,
+            )
+            print(f"[preview] reverb: level={level} room={player.get('reverb_roomsize', 0.65)}", flush=True)
+    except Exception as error:
+        print(f"[preview] reverb skipped: {error}", flush=True)
+
     synth.cc(0, 64, 0)
     return synth
 

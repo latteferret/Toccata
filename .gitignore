@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.uv-cache/
+.uv-python/
+*.egg-info/
+
+# 运行时产物
+.toccata_playback.json
+
+# 编辑器
+editor/node_modules/
+editor/.npm-cache/
+editor/dist/
+build/
+
+# 转谱/分离的本地缓存与产物
+.cache/
+.torch/
+.venv-transcribe/
+build/stems/
+build/torch/
+.local/
+
+# 资源文件（本地自备，不入库）
+audios/
+fonts/*.sf2
+
+# 过程产物（可由原始音频/MIDI 重新生成）
+midis/*.mid
+scores/*.json
+scores_raw/*.json
+
+# 转谱模型权重
+piano_transcription_inference_data/
+
+# 已淘汰/未采用的本地实验：简谱解析方案
+jianpu.py
+*.jianpu

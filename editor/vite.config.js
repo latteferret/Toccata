@@ -32,7 +32,9 @@ function listFiles(root, extension) {
       const fullPath = path.join(dir, entry.name)
       if (entry.isDirectory()) {
         visit(fullPath)
-      } else if (entry.isFile() && entry.name.toLowerCase().endsWith(extension)) {
+      } else if (entry.isFile()
+        && entry.name.toLowerCase().endsWith(extension)
+        && !/\.(source|edits)\.json$/i.test(entry.name)) {   // 旁挂文件不算乐谱
         const relativePath = toWebPath(path.relative(root, fullPath))
         files.push({ name: entry.name, path: relativePath })
       }
@@ -86,9 +88,63 @@ function stopPreviewNoteProcess() {
 }
 
 function findPython() {
-  const venvPython = path.join(projectRoot, '.venv', 'Scripts', 'python.exe')
-  if (fs.existsSync(venvPython)) return venvPython
+  const candidates = [
+    path.join(projectRoot, '.venv', 'bin', 'python'),          // Linux / macOS
+    path.join(projectRoot, '.venv', 'Scripts', 'python.exe'),  // Windows
+  ]
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) return candidate
+  }
   return process.env.PYTHON ?? 'python'
+}
+
+function runPreviewTranscribe(midiRel, overrides) {
+  return new Promise((resolve, reject) => {
+    const stamp = `${Date.now()}-${Math.random().toString(16).slice(2)}`
+    const paramsPath = path.join(os.tmpdir(), `toccata-preview-${stamp}.json`)
+    const outPath = path.join(os.tmpdir(), `toccata-preview-${stamp}.out.json`)
+    fs.writeFileSync(paramsPath, JSON.stringify({
+      midi: safeJoin(projectRoot, midiRel),
+      out: outPath,
+      overrides: overrides ?? {},
+    }), 'utf8')
+
+    const child = spawn(findPython(), [path.join(projectRoot, 'preview_transcribe.py'), paramsPath], {
+      cwd: projectRoot,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    })
+    let message = ''
+    child.stdout.on('data', (chunk) => { message += chunk.toString() })
+    child.stderr.on('data', (chunk) => { message += chunk.toString() })
+    child.on('error', reject)
+    child.on('exit', (code) => {
+      try {
+        if (code !== 0) throw new Error(message.trim() || `preview exited with ${code}`)
+        resolve(JSON.parse(fs.readFileSync(outPath, 'utf8')))
+      } catch (error) {
+        reject(error)
+      } finally {
+        try { fs.unlinkSync(paramsPath) } catch {}
+        try { fs.unlinkSync(outPath) } catch {}
+      }
+    })
+  })
+}
+
+function runTranscription() {
+  return new Promise((resolve, reject) => {
+    const child = spawn(findPython(), [path.join(projectRoot, 'transcription.py')], {
+      cwd: projectRoot,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    })
+    let output = ''
+    child.stdout.on('data', (chunk) => { output += chunk.toString() })
+    child.stderr.on('data', (chunk) => { output += chunk.toString() })
+    child.on('error', reject)
+    child.on('exit', (code) => resolve({ code, output }))
+  })
 }
 
 function parseTomlValue(value) {
@@ -132,10 +188,30 @@ function formatTomlValue(value) {
 }
 
 function writeConfigToml(config) {
-  const sectionOrder = ['player', 'transcription', 'filter', 'normalize']
+  // 保持已知段的顺序，但必须把任意未知/新增段（如 performance、segment）也写回去，
+  // 否则前端保存一次就会把它们整段丢掉。
+  const preferred = ['player', 'performance', 'transcription', 'transcription_points', 'segment', 'segment_points', 'filter', 'filter_points', 'normalize', 'normalize_points']
+  // 旧标签页保存时可能还没加载到新字段：用磁盘上已有配置补齐缺失的段/键，
+  // 避免一次保存把新加的配置项（如 score_path_points、*_points）抹掉。
+  try {
+    const existing = readConfigToml()
+    for (const [section, values] of Object.entries(existing)) {
+      if (!config[section]) config[section] = { ...values }
+      else {
+        for (const [key, value] of Object.entries(values)) {
+          if (!(key in config[section])) config[section][key] = value
+        }
+      }
+    }
+  } catch {}
+
+  const order = [
+    ...preferred.filter((section) => config[section]),
+    ...Object.keys(config).filter((section) => !preferred.includes(section)),
+  ]
+
   const lines = []
-  for (const section of sectionOrder) {
-    if (!config[section]) continue
+  for (const section of order) {
     lines.push(`[${section}]`)
     for (const [key, value] of Object.entries(config[section])) {
       lines.push(`${key} = ${formatTomlValue(value)}`)
@@ -169,6 +245,22 @@ function toccataApiPlugin() {
             return
           }
 
+          // 原始 MIDI 旁挂数据：给编辑器做"对照补音"
+          if (req.method === 'GET' && url.pathname === '/api/source') {
+            const scorePath = safeJoin(scoresRoot, url.searchParams.get('path'))
+            const sourcePath = scorePath.replace(/\.json$/i, '.source.json')
+            if (!fs.existsSync(sourcePath)) {
+              sendJson(res, 404, {
+                error: 'source sidecar not found',
+                hint: '重新运行 transcription.py 会生成 scores/xxx.source.json',
+                expected: path.relative(projectRoot, sourcePath),
+              })
+              return
+            }
+            sendJson(res, 200, JSON.parse(fs.readFileSync(sourcePath, 'utf8')))
+            return
+          }
+
           if (req.method === 'GET' && url.pathname === '/api/config') {
             sendJson(res, 200, { config: readConfigToml() })
             return
@@ -183,10 +275,65 @@ function toccataApiPlugin() {
             return
           }
 
+          // 手工补音：把"添加音符"的操作存成 sidecar，下次重新解析时自动套用
+          if (req.method === 'POST' && url.pathname === '/api/edits') {
+            const body = await readBody(req)
+            const scorePath = safeJoin(scoresRoot, body.path)
+            const editsPath = scorePath.replace(/\.json$/i, '.edits.json')
+            let edits = { add: [] }
+            if (fs.existsSync(editsPath)) {
+              edits = JSON.parse(fs.readFileSync(editsPath, 'utf8'))
+              edits.add = edits.add ?? []
+            }
+            const edit = body.edit ?? {}
+            if (!edit.pitch && !(edit.notes && edit.notes.length)) {
+              sendJson(res, 400, { error: 'edit 需要 pitch 或 notes' })
+              return
+            }
+            edits.add.push({
+              start: Number(edit.start ?? 0),
+              pitch: edit.pitch,
+              notes: edit.notes,
+              duration: Number(edit.duration ?? 1),
+              velocity: Number(edit.velocity ?? 80),
+            })
+            fs.writeFileSync(editsPath, JSON.stringify(edits, null, 2), 'utf8')
+            sendJson(res, 200, { ok: true, path: path.relative(root, editsPath), count: edits.add.length })
+            return
+          }
+
           if (req.method === 'POST' && url.pathname === '/api/config') {
             const body = await readBody(req)
             writeConfigToml(body.config ?? {})
             sendJson(res, 200, { ok: true, config: readConfigToml() })
+            return
+          }
+
+          // 解析预览：用给定参数重跑一次，返回乐谱（不写 scores/）
+          if (req.method === 'POST' && url.pathname === '/api/preview/transcribe') {
+            const body = await readBody(req)
+            const midiRel = body.midi ?? readConfigToml().transcription?.midi_path
+            try {
+              const score = await runPreviewTranscribe(midiRel, body.overrides ?? {})
+              sendJson(res, 200, score)
+            } catch (error) {
+              sendJson(res, 500, { error: String(error?.message ?? error) })
+            }
+            return
+          }
+
+          // 运行 transcription.py：前端一键转谱
+          if (req.method === 'POST' && url.pathname === '/api/transcribe') {
+            try {
+              const result = await runTranscription()
+              sendJson(res, result.code === 0 ? 200 : 500, {
+                ok: result.code === 0,
+                code: result.code,
+                output: result.output,
+              })
+            } catch (error) {
+              sendJson(res, 500, { ok: false, error: String(error?.message ?? error), output: '' })
+            }
             return
           }
 

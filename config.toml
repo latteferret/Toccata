@@ -1,81 +1,133 @@
 [player]
-
-# 曲谱文件
-#score_path = "scores/Lacie.json"
 score_path = "scores/Call of Silence [钢琴].json"
-
-# 音色字体
-#sf2_path = "fonts/Full Grand Piano.sf2"
-#sf2_path = "fonts/Chinese Guqin Piano-v1.5.sf2"
-#sf2_path = "fonts/Beixiao_Looped.sf2"
-#sf2_path = "fonts/Organteq_Church_Organ.sf2"
-#sf2_path = "fonts/Neo_Orch_Realistic_SF2.sf2"
-#sf2_path = "fonts/S-series Realistic Organ.sf2"
-#sf2_path = "fonts/Salvi_Concert_Harp.sf2"
-#sf2_path = "fonts/pan_flutes.sf2"
-#sf2_path = "fonts/CajunAccordion.sf2"
-sf2_path = "fonts/Clean Guitar Bank.sf2"
-
-# 延音倍率
-release_multiplier = 1.8
-
-# 合成器音量增幅 0~1
+score_path_points = "scores/Call of Silence [钢琴].points.json"
+sf2_path = "fonts/Full Grand Piano.sf2"
+release_multiplier = 0.5
 gain = 0.8
-
-# BPM
 bpm_override = 120
+roll_ramp_ms = 30
+timbre = "auto"
+string_max_voices = 4
+string_articulation = 0.9
+sf2_bank = -1
+sf2_preset = -1
+audio_period_size = 512
+audio_periods = 3
+input_backend = "auto"
+reverb_level = 0.35
+reverb_roomsize = 0.65
+reverb_damping = 0.35
+reverb_width = 0.8
+
+[performance]
+mode = "points"
+points_per_press = 1
+points_per_bar = 4
+beats_per_bar = 4
 
 [transcription]
-
-# midi 文件位置
 midi_path = "midis/Call of Silence [钢琴].mid"
-
-# 转录输出路径（原始，未后处理）
 output_raw_path = "scores_raw/Call of Silence [钢琴].json"
-
-# 最终输出路径（后处理完成）
 output_path = "scores/Call of Silence [钢琴].json"
-
-# 声部模式："treble"=只取高音旋律, "bass"=只取低音, "both"=全部
 voice_mode = "both"
-
-# 高低音分界 MIDI 音高（60 = 中C/C4）
 split_pitch = 60
-
-# 量化网格精度（8=八分音符, 16=十六分音符, 32=三十二分音符）
 subdivisions = 16
-
-# 和弦判定容差，窗口内视为和弦
 chord_tolerance_beats = 0.12
-
-# 休止符插入阈值， 间隙超过此值才插入休止符
 rest_threshold_beats = 0.25
 
+[transcription_points]
+midi_path = "midis/Call of Silence [钢琴].mid"
+output_unfiltered_path = "scores/Call of Silence [钢琴].points.raw.json"
+output_raw_path = "scores_raw/Call of Silence [钢琴].points.json"
+output_path = "scores/Call of Silence [钢琴].points.json"
+voice_mode = "both"
+split_pitch = 60
+subdivisions = 48
+chord_tolerance_beats = 0.05
+rest_threshold_beats = 0.25
+
+[segment]
+enable = true
+span_max_sec = 0.12
+span_max_beats = 0.25
+beta = 1.5
+max_voices = 6
+roll_threshold_beats = 0.06
+use_tracks = true
+voice_split = false
+melody_beta = 0.6
+melody_span_beats = 0.125
+merge_window_beats = 0.125
+harmonic_span_beats = 1
+max_pitch_classes = 4
+harmonic_note_max_sec = 0.6
+
+[segment_points]
+enable = true
+beta = 0
+span_max_sec = 0.02
+span_max_beats = 0.25
+max_voices = 16
+roll_threshold_beats = 0.06
+use_tracks = true
+voice_split = false
+melody_beta = 0.6
+melody_span_beats = 0.125
+merge_window_beats = 0
+harmonic_span_beats = 0
+max_pitch_classes = 4
+harmonic_note_max_sec = 0.6
+
 [filter]
-# 旋律区（C4~B5）最低力度，低于此值的音符直接丢弃
-min_velocity = 50
-
-# 衰减幻影判断窗口（秒）， 此窗口内的同音高视为前音的尾音
+min_velocity = 40
+velocity_normalize = true
+velocity_normalize_target = 80
+noise_long_note_sec = 0.5
+noise_long_note_velocity_ratio = 0.6
+noise_long_note_hard_sec = 1
+noise_long_note_min_velocity = 18
 decay_window_sec = 0.8
-#decay_window_sec = 2.0
-
-# 幻影相对力度判定比（0.72 = 掉到72%以下视为幻影）
-#velocity_drop_ratio = 0.55
 velocity_drop_ratio = 0.72
-
-# 幻影相对力度判定比（百分比以下视为幻影）
-#min_velocity_abs = 40
 min_velocity_abs = 65
+max_gap_sec = 0.05
+ghost_max_gap_sec = 0.05
+ghost_extends_duration = false
+max_merged_duration_beats = 8
 
-# 等音高碎片粘合最大间隙（秒）
-max_gap_sec = 0.25
+[filter_points]
+min_velocity = 1
+use_pitch_weighted_floor = false
+min_duration_sec = 0.01
+velocity_normalize = false
+velocity_normalize_target = 80
+noise_long_note_sec = 0.5
+noise_long_note_velocity_ratio = 0.6
+noise_long_note_min_velocity = 0
+noise_long_note_hard_sec = 1
+remove_ghosts = false
+merge_same_pitch = false
+audio_path = "audios/Call of Silence [钢琴].mp3"
+remove_reverb_ghosts = true
+reverb_window_sec = 1.5
+reverb_onset_ratio = 0.35
+reverb_velocity_ratio = 0.85
+reverb_contiguous_gap_sec = 0.05
+decay_window_sec = 0.8
+velocity_drop_ratio = 0.72
+min_velocity_abs = 65
+max_gap_sec = 0.05
+ghost_max_gap_sec = 0.05
+ghost_extends_duration = false
+max_merged_duration_beats = 8
+reverb_fragment_max_sec = 0.5
+reverb_fragment_velocity_ratio = 0.9
 
 [normalize]
-# 短休止合并阈值， 低于此值的休止并入相邻音符
 short_rest_threshold = 0.5
-
-# 段落分割阈值， 超过此值标记为段尾休止并在演奏时被跳过
-long_rest_threshold = 2.0
-
-# 最短保留音符时值， 低于此值的音符直接丢弃
+long_rest_threshold = 2
 min_note_duration = 0.2
+
+[normalize_points]
+short_rest_threshold = 0.5
+long_rest_threshold = 2
+min_note_duration = 0.01
